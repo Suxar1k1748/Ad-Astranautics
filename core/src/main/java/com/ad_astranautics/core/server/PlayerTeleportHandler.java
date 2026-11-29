@@ -1,0 +1,460 @@
+package com.ad_astranautics.core.server;
+
+import com.ad_astranautics.core.orbit.OrbitManager;
+import com.ad_astranautics.core.orbit.PlanetFrame;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.ChunkPos;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.joml.Vector3d;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
+import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
+import com.ad_astranautics.core.space.SpaceChunkStreamer;
+import com.ad_astranautics.core.util.SpaceUtil;
+import com.simibubi.create.content.contraptions.actors.seat.SeatEntity;
+import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.physics.PhysicsPipelineBody;
+import dev.ryanhcode.sable.mixinterface.entity.entity_sublevel_collision.EntityMovementExtension;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
+import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
+import net.minecraft.world.entity.RelativeMovement;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+
+@EventBusSubscriber(modid = "ad_astranautics")
+public class PlayerTeleportHandler {
+
+    private static final Map<UUID, PendingRide> pendingRides = new ConcurrentHashMap<>();
+    private static final Map<UUID, PendingStandingSync> pendingStandingSyncs = new ConcurrentHashMap<>();
+    private static final Map<UUID, PendingShipVelocity> pendingVelocities = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> prewarmedTime = new ConcurrentHashMap<>();
+
+    public static class PendingStandingSync {
+        public final ServerSubLevel ship;
+        public final Vec3 localPos;
+        public int ticksWaited;
+        public int ticksLeft;
+
+        public PendingStandingSync(ServerSubLevel ship, Vec3 localPos, int maxTicks) {
+            this.ship = ship;
+            this.localPos = localPos;
+            this.ticksWaited = 0;
+            this.ticksLeft = maxTicks;
+        }
+    }
+
+    public static void scheduleStandingSync(ServerPlayer player, ServerSubLevel ship, Vec3 localPos) {
+        if (player != null && ship != null && localPos != null) {
+            pendingStandingSyncs.put(player.getUUID(), new PendingStandingSync(ship, localPos, 20));
+        }
+    }
+
+    public static class PendingRide {
+        public final UUID vehicleUUID;
+        public final Vec3 vehiclePos;
+        public int delay;
+        public int attemptsLeft;
+        public boolean mountedOnce;
+
+        public PendingRide(UUID vehicleUUID, Vec3 vehiclePos, int delay, int attemptsLeft) {
+            this.vehicleUUID = vehicleUUID;
+            this.vehiclePos = vehiclePos;
+            this.delay = delay;
+            this.attemptsLeft = attemptsLeft;
+            this.mountedOnce = false;
+        }
+    }
+
+    public static void cancelPendingRide(ServerPlayer player) {
+        if (player != null) {
+            pendingRides.remove(player.getUUID());
+        }
+    }
+
+    public static void cancelPendingRide(UUID playerUuid) {
+        if (playerUuid != null) {
+            pendingRides.remove(playerUuid);
+        }
+    }
+
+    public static class PendingEntityRide {
+        public final UUID passengerUUID;
+        public final UUID vehicleUUID;
+        public final Vec3 vehiclePos;
+        public final ServerLevel level;
+        public int delay;
+        public int attemptsLeft;
+
+        public PendingEntityRide(UUID passengerUUID, UUID vehicleUUID, Vec3 vehiclePos, ServerLevel level, int delay, int attemptsLeft) {
+            this.passengerUUID = passengerUUID;
+            this.vehicleUUID = vehicleUUID;
+            this.vehiclePos = vehiclePos;
+            this.level = level;
+            this.delay = delay;
+            this.attemptsLeft = attemptsLeft;
+        }
+    }
+
+    private static final Map<UUID, PendingEntityRide> pendingEntityRides = new ConcurrentHashMap<>();
+
+    public static void scheduleEntityRide(UUID passengerUUID, UUID vehicleUUID, Vec3 vehiclePos, ServerLevel level) {
+        if (passengerUUID != null && vehicleUUID != null && level != null) {
+            pendingEntityRides.put(passengerUUID, new PendingEntityRide(passengerUUID, vehicleUUID, vehiclePos, level, 2, 10));
+        }
+    }
+
+    public record PendingShipVelocity(Object subLevel, Vector3d linVel, Vector3d angVel, int ticksLeft) {}
+
+    @SubscribeEvent
+    public static void onServerTick(ServerTickEvent.Post event) {
+        Iterator<Map.Entry<UUID, PendingShipVelocity>> iterator = pendingVelocities.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<UUID, PendingShipVelocity> entry = iterator.next();
+            PendingShipVelocity pending = entry.getValue();
+            if (pending.ticksLeft() <= 0) {
+                iterator.remove();
+                if (pending.subLevel() instanceof ServerSubLevel ssl && !ssl.isRemoved() && ssl.getLevel() instanceof ServerLevel sl) {
+                    SubLevelPhysicsSystem destPhysics = SubLevelPhysicsSystem.get(sl);
+                    if (destPhysics != null && destPhysics.getPipeline() != null) {
+                        try {
+                            destPhysics.getPipeline().addLinearAndAngularVelocity((PhysicsPipelineBody) ssl, pending.linVel(), pending.angVel());
+                        } catch (Exception e) {
+                            // если корабль улетел в пустой чанк без игроков, физика выгрузится и кинет Body has been removed — это нормально
+                            if (e.getMessage() == null || !e.getMessage().contains("Body has been removed")) {
+                                Sable.LOGGER.error("Failed to apply ship velocity to " + ssl.getUniqueId(), e);
+                            }
+                        }
+                    }
+                }
+            } else {
+                entry.setValue(new PendingShipVelocity(pending.subLevel(), pending.linVel(), pending.angVel(), pending.ticksLeft() - 1));
+            }
+        }
+
+        Iterator<Map.Entry<UUID, PendingEntityRide>> entityRideIterator = pendingEntityRides.entrySet().iterator();
+        while (entityRideIterator.hasNext()) {
+            Map.Entry<UUID, PendingEntityRide> entry = entityRideIterator.next();
+            PendingEntityRide pending = entry.getValue();
+            if (--pending.delay <= 0) {
+                Entity passenger = pending.level.getEntity(pending.passengerUUID);
+                Entity vehicle = pending.level.getEntity(pending.vehicleUUID);
+                if (vehicle == null && pending.vehiclePos != null) {
+                    List<Entity> candidates = pending.level.getEntities(null, new AABB(pending.vehiclePos, pending.vehiclePos).inflate(2.0));
+                    for (Entity e : candidates) {
+                        if (e instanceof SeatEntity) {
+                            vehicle = e;
+                            break;
+                        }
+                    }
+                }
+                boolean success = false;
+                if (passenger != null && passenger.isAlive() && vehicle != null && vehicle.isAlive() && passenger.level() == vehicle.level()) {
+                    success = passenger.startRiding(vehicle, true);
+                }
+                if (success || --pending.attemptsLeft <= 0) {
+                    entityRideIterator.remove();
+                } else {
+                    pending.delay = 1;
+                }
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerTick(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        checkPlayerTeleport(player);
+    }
+
+    public static void checkPlayerTeleport(ServerPlayer player) {
+        UUID playerUuid = player.getUUID();
+        PendingStandingSync standingSync = pendingStandingSyncs.get(playerUuid);
+        if (standingSync != null) {
+            ServerSubLevel syncShip = standingSync.ship;
+            if (syncShip == null || syncShip.isRemoved() || syncShip.getLevel() != player.level() || player.isPassenger() || --standingSync.ticksLeft <= 0) {
+                pendingStandingSyncs.remove(playerUuid);
+            } else {
+                standingSync.ticksWaited++;
+                player.fallDistance = 0.0f;
+                if (standingSync.ticksWaited >= 2 && syncShip.getTrackingPlayers().contains(player.getGameProfile().getId())) {
+                    if (player instanceof EntityMovementExtension ext) {
+                        ext.sable$setTrackingSubLevel(syncShip);
+                    }
+                    Vec3 targetWorld = syncShip.logicalPose().transformPosition(standingSync.localPos);
+                    if (Double.isFinite(targetWorld.x) && Double.isFinite(targetWorld.y) && Double.isFinite(targetWorld.z)
+                            && (SpaceUtil.isSpaceLevel(player.level())
+                            || (Math.abs(targetWorld.x) <= 29_999_999.0 && Math.abs(targetWorld.z) <= 29_999_999.0))) {
+                        double shipSpeed = syncShip.latestLinearVelocity.length();
+                        if (player.position().distanceToSqr(targetWorld) > 0.5 || shipSpeed > 2.0) {
+                            player.connection.teleport(
+                                    targetWorld.x, targetWorld.y, targetWorld.z,
+                                    0.0f, 0.0f,
+                                    Set.of(
+                                            RelativeMovement.X_ROT,
+                                            RelativeMovement.Y_ROT
+                                    )
+                            );
+                        }
+                    }
+                    pendingStandingSyncs.remove(playerUuid);
+                }
+            }
+        }
+        PendingRide pending = pendingRides.get(playerUuid);
+        if (pending != null) {
+            if (player.isShiftKeyDown()) {
+                pendingRides.remove(playerUuid);
+                if (player.isPassenger()) {
+                    player.stopRiding();
+                }
+                return;
+            }
+
+            if (--pending.delay <= 0) {
+                ServerLevel level = (ServerLevel) player.level();
+                Entity vehicle = level.getEntity(pending.vehicleUUID);
+                
+                if (vehicle == null && pending.vehiclePos != null) {
+                    List<Entity> candidates = level.getEntities(null, new AABB(pending.vehiclePos, pending.vehiclePos).inflate(2.0));
+                    for (Entity e : candidates) {
+                        if (e instanceof SeatEntity && e.getPassengers().isEmpty()) {
+                            vehicle = e;
+                            break;
+                        }
+                    }
+                }
+                
+                if (vehicle != null && vehicle.isAlive() && player.isAlive() && player.level() == vehicle.level()) {
+                    if (player.getVehicle() == vehicle) {
+                        pending.mountedOnce = true;
+                        if (pending.attemptsLeft > 3) {
+                            pending.attemptsLeft = 3;
+                        }
+                    } else if (pending.mountedOnce) {
+                        // уже успел сесть и сам слез, обратно не затягиваем
+                        pendingRides.remove(playerUuid);
+                        return;
+                    } else {
+                        player.startRiding(vehicle, true);
+                        if (player.getVehicle() == vehicle) {
+                            pending.mountedOnce = true;
+                            if (pending.attemptsLeft > 3) {
+                                pending.attemptsLeft = 3;
+                            }
+                        }
+                    }
+                    level.getChunkSource().chunkMap.move(player);
+                    player.connection.send(new ClientboundSetPassengersPacket(vehicle));
+                }
+                
+                if (--pending.attemptsLeft <= 0) {
+                    pendingRides.remove(playerUuid);
+                } else {
+                    pending.delay = 2;
+                }
+            }
+        }
+
+        // лечим призрачную посадку, если сиденье потеряло пассажира или уехало дальще 50 блоков
+        if (player.isPassenger() && player.getVehicle() instanceof ShipSeatExtension) {
+            Entity v = player.getVehicle();
+            if (!v.getPassengers().contains(player) || player.distanceToSqr(v) > 2500.0) {
+                player.stopRiding();
+            }
+        }
+        
+        long now = player.level().getGameTime();
+        long lastTeleport = player.getPersistentData().getLong("ad_astranautics.lastTeleportTime");
+        if (lastTeleport > 0L && now >= lastTeleport && now - lastTeleport < 10L) {
+            return;
+        }
+
+        String currentDim = player.level().dimension().location().toString();
+        boolean isSpace = SpaceUtil.isSpaceLevel(player.level());
+        
+        if (isSpace) {
+            ServerSubLevel controlledShip = PlanetTransit.resolvePlayerControlledShip(player);
+            if (controlledShip != null && ShipTeleportHandler.isRecentlyTeleported(controlledShip.getUniqueId(), now, 10L)) {
+                return;
+            }
+            for (OrbitManager.Planet p : OrbitManager.getPlanets()) {
+                if (p.dimensionName == null) continue;
+                
+                double r = p.collisionRadius;
+                boolean collision = false;
+                Vec3 entryLocalPos = null;
+                
+                if (controlledShip != null) {
+                    Vector3d shipPos = controlledShip.logicalPose().position();
+                    Vec3 localShip = OrbitManager.getPlanetPositionFromSpace(p.name, shipPos.x(), shipPos.y(), shipPos.z());
+                    double shipDist = PlanetFrame.surfaceDistanceToCube(p, localShip);
+                    if (shipDist <= 280.0 && shipDist > PlanetFrame.ENTRY_ALTITUDE_OFFSET) {
+                        Long lastPrewarm = prewarmedTime.get(playerUuid);
+                        if (lastPrewarm == null || now - lastPrewarm > 40L) {
+                            prewarmedTime.put(playerUuid, now);
+                            ResourceKey<Level> destKey = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(p.dimensionName));
+                            ServerLevel destLevel = player.server.getLevel(destKey);
+                            if (destLevel != null) {
+                                double[] landingXZ = PlanetTransit.previewLandingXZ((ServerLevel) player.level(), p, localShip, controlledShip, player);
+                                int cx = Mth.floor(landingXZ[0]) >> 4;
+                                int cz = Mth.floor(landingXZ[1]) >> 4;
+                                destLevel.getChunkSource().addRegionTicket(SpaceChunkStreamer.SPACE_PLAYER_CHUNKS, new ChunkPos(cx, cz), 2, playerUuid);
+                            }
+                        }
+                    }
+                    if (shipDist <= PlanetFrame.ENTRY_ALTITUDE_OFFSET) {
+                        collision = true;
+                        entryLocalPos = localShip;
+                    }
+                } else {
+                    Vec3 globalPlayer = player.position();
+                    Vec3 localPlayer = OrbitManager.getPlanetPositionFromSpace(p.name, globalPlayer.x, globalPlayer.y, globalPlayer.z);
+                    double distToEdge = PlanetFrame.surfaceDistanceToCube(p, localPlayer);
+
+                    double stepSpeed = Math.sqrt(player.position().distanceToSqr(player.xo, player.yo, player.zo));
+                    double prewarmHorizon = Math.max(320.0, Math.min(2400.0, stepSpeed * 60.0));
+                    if (distToEdge <= prewarmHorizon && distToEdge > PlanetFrame.ENTRY_ALTITUDE_OFFSET) {
+                        Long lastPrewarm = prewarmedTime.get(playerUuid);
+                        long interval = distToEdge <= 320.0 ? 15L : 30L;
+                        if (lastPrewarm == null || now - lastPrewarm >= interval) {
+                            prewarmedTime.put(playerUuid, now);
+                            ResourceKey<Level> destKey = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(p.dimensionName));
+                            ServerLevel destLevel = player.server.getLevel(destKey);
+                            if (destLevel != null) {
+                                double[] landingXZ = PlanetTransit.previewLandingXZ((ServerLevel) player.level(), p, localPlayer, controlledShip, player);
+                                int cx = Mth.floor(landingXZ[0]) >> 4;
+                                int cz = Mth.floor(landingXZ[1]) >> 4;
+                                int ticketRadius = distToEdge <= 320.0 ? 2 : 1;
+                                destLevel.getChunkSource().addRegionTicket(SpaceChunkStreamer.SPACE_PLAYER_CHUNKS, new ChunkPos(cx, cz), ticketRadius, playerUuid);
+                            }
+                        }
+                    }
+
+                    if (distToEdge <= PlanetFrame.ENTRY_ALTITUDE_OFFSET) {
+                        collision = true;
+                        entryLocalPos = localPlayer;
+                    } else {
+                        double distMovedSqr = player.position().distanceToSqr(player.xo, player.yo, player.zo);
+                        if (distMovedSqr > 4.0) {
+                            Vec3 prevGlobal = new Vec3(player.xo, player.yo, player.zo);
+                            Vec3 prevLocal = OrbitManager.getPlanetPositionFromSpace(p.name, prevGlobal.x, prevGlobal.y, prevGlobal.z);
+                            double dist = Math.sqrt(distMovedSqr);
+                            int steps = Mth.clamp((int) (dist / 10.0) + 1, 2, 120);
+                            for (int step = 1; step < steps; step++) {
+                                double alpha = (double) step / steps;
+                                double interX = Mth.lerp(alpha, prevLocal.x, localPlayer.x);
+                                double interY = Mth.lerp(alpha, prevLocal.y, localPlayer.y);
+                                double interZ = Mth.lerp(alpha, prevLocal.z, localPlayer.z);
+
+                                double stepDx = Math.max(0.0, Math.abs(interX) - r);
+                                double stepDy = Math.max(0.0, Math.abs(interY) - r);
+                                double stepDz = Math.max(0.0, Math.abs(interZ) - r);
+                                double stepDist = Math.sqrt(stepDx * stepDx + stepDy * stepDy + stepDz * stepDz);
+                                if (stepDist <= PlanetFrame.ENTRY_ALTITUDE_OFFSET) {
+                                    collision = true;
+                                    entryLocalPos = new Vec3(interX, interY, interZ);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                if (collision) {
+                    if (controlledShip != null && ShipTeleportHandler.isRecentlyTeleported(controlledShip.getUniqueId(), now, 10L)) {
+                        break;
+                    }
+                    ResourceKey<Level> destKey = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(p.dimensionName));
+                    ServerLevel destLevel = player.server.getLevel(destKey);
+                    if (destLevel != null) {
+                        prewarmedTime.remove(playerUuid);
+                        if (controlledShip != null) {
+                            PlanetTransit.warpShipSpaceToPlanet((ServerLevel) player.level(), controlledShip, destLevel, p, entryLocalPos, player);
+                        } else {
+                            PlanetTransit.warpSoloPlayerSpaceToPlanet(player, destLevel, p, entryLocalPos);
+                        }
+                    }
+                    break;
+                }
+            }
+        } else {
+            OrbitManager.Planet currentPlanet = OrbitManager.getPlanet(currentDim);
+            double exitHeight = currentPlanet != null ? currentPlanet.exitHeight : 2000.0;
+
+            ServerSubLevel playerShip = PlanetTransit.resolvePlayerControlledShip(player);
+            if (playerShip != null && ShipTeleportHandler.isRecentlyTeleported(playerShip.getUniqueId(), now, 10L)) {
+                return;
+            }
+            double currentY = playerShip != null ? playerShip.logicalPose().position().y() : player.getY();
+            boolean shouldWarp = currentY >= exitHeight;
+
+            if (shouldWarp && currentPlanet != null) {
+                ResourceKey<Level> spaceKey = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse("ad_astranautics:space"));
+                ServerLevel spaceLevel = player.server.getLevel(spaceKey);
+                if (spaceLevel != null) {
+                    prewarmedTime.remove(playerUuid);
+                    if (playerShip != null) {
+                        PlanetTransit.warpShipPlanetToSpace((ServerLevel) player.level(), playerShip, spaceLevel, currentPlanet, player);
+                    } else {
+                        PlanetTransit.warpSoloPlayerPlanetToSpace(player, spaceLevel, currentPlanet);
+                    }
+                }
+            }
+        }
+    }
+
+
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() != null) {
+            UUID id = event.getEntity().getUUID();
+            pendingRides.remove(id);
+            pendingStandingSyncs.remove(id);
+            prewarmedTime.remove(id);
+        }
+    }
+
+    public static void cleanUp() {
+        pendingRides.clear();
+        pendingStandingSyncs.clear();
+        pendingVelocities.clear();
+        pendingEntityRides.clear();
+        prewarmedTime.clear();
+    }
+
+    public static boolean isPendingRide(ServerPlayer player) {
+        return player != null && pendingRides.containsKey(player.getUUID());
+    }
+
+    public static boolean isPendingRide(UUID playerUuid) {
+        return playerUuid != null && pendingRides.containsKey(playerUuid);
+    }
+
+    public static void scheduleRide(ServerPlayer player, UUID vehicleUUID, Vec3 vehiclePos) {
+        if (player != null) {
+            // 5 тиков задержки чтобы клиент успел поднять ClientLevel после смены мира
+            pendingRides.put(player.getUUID(), new PendingRide(vehicleUUID, vehiclePos, 5, 20));
+        }
+    }
+
+    public static void scheduleShipVelocity(Object subLevel, Vector3d linVel, Vector3d angVel) {
+        pendingVelocities.put(((ServerSubLevel) subLevel).getUniqueId(), new PendingShipVelocity(subLevel, linVel, angVel, 10));
+    }
+}

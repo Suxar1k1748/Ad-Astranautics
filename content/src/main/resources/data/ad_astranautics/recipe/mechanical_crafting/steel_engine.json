@@ -1,0 +1,46 @@
+{
+  "type": "create:mechanical_crafting",
+  "accept_mirrored": false,
+  "category": "misc",
+  "key": {
+    "R": {
+      "item": "ad_astra:steel_rod"
+    },
+    "M": {
+      "item": "create:precision_mechanism"
+    },
+    "P": {
+      "tag": "ad_astra:steel_plates"
+    },
+    "F": {
+      "item": "create:fluid_pipe"
+    },
+    "T": {
+      "item": "ad_astra:steel_tank"
+    },
+    "C": {
+      "item": "create:brass_casing"
+    },
+    "G": {
+      "item": "simulated:gyroscopic_mechanism"
+    },
+    "A": {
+      "item": "simulated:engine_assembly"
+    },
+    "E": {
+      "item": "ad_astra:steel_engine"
+    }
+  },
+  "pattern": [
+    " RMR ",
+    "PFTFP",
+    "PCGCP",
+    "PAEAP",
+    " P P "
+  ],
+  "result": {
+    "count": 1,
+    "id": "ad_astranautics:steel_engine"
+  },
+  "show_notification": true
+}

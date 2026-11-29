@@ -1,0 +1,36 @@
+{
+    "blend": {
+        "func": "add",
+        "srcrgb": "srcalpha",
+        "dstrgb": "1-srcalpha"
+    },
+    "vertex": "ad_astranautics:procedural_planet",
+    "fragment": "ad_astranautics:procedural_planet",
+    "attributes": [
+        "Position"
+    ],
+    "samplers": [
+        { "name": "Sampler0" },
+        { "name": "Sampler1" }
+    ],
+    "uniforms": [
+        { "name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "Seed", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "PlanetType", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "LayerType", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "Time", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "LightDir", "type": "float", "count": 3, "values": [ 1.0, 1.0, 1.0 ] },
+        { "name": "Octaves", "type": "int", "count": 1, "values": [ 5 ] },
+        { "name": "CloudOctaves", "type": "int", "count": 1, "values": [ 4 ] },
+        { "name": "PlanetAlpha", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "AtmosSoftness", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "AtmosFogColor", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+        { "name": "SkyBackdropColor", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+        { "name": "SkyVeil", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "LayerScale", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "UseAtlas", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "BakeMode", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "AtlasTileSize", "type": "float", "count": 1, "values": [ 256.0 ] }
+    ]
+}

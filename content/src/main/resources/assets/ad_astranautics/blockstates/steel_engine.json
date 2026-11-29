@@ -1,0 +1,10 @@
+{
+  "multipart": [
+    { "when": { "facing": "up" }, "apply": { "model": "ad_astranautics:block/steel_engine", "x": 270 } },
+    { "when": { "facing": "down" }, "apply": { "model": "ad_astranautics:block/steel_engine", "x": 90 } },
+    { "when": { "facing": "north" }, "apply": { "model": "ad_astranautics:block/steel_engine" } },
+    { "when": { "facing": "east" }, "apply": { "model": "ad_astranautics:block/steel_engine", "y": 90 } },
+    { "when": { "facing": "south" }, "apply": { "model": "ad_astranautics:block/steel_engine", "y": 180 } },
+    { "when": { "facing": "west" }, "apply": { "model": "ad_astranautics:block/steel_engine", "y": 270 } }
+  ]
+}

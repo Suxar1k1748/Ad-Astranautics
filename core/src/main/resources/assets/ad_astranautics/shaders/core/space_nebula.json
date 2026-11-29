@@ -1,0 +1,23 @@
+{
+    "blend": {
+        "func": "add",
+        "srcrgb": "srcalpha",
+        "dstrgb": "one"
+    },
+    "vertex": "ad_astranautics:space_nebula",
+    "fragment": "ad_astranautics:space_nebula",
+    "attributes": [
+        "Position"
+    ],
+    "samplers": [
+    ],
+    "uniforms": [
+        { "name": "CustomModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "CustomProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "SectorCell", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+        { "name": "SectorFrac", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+        { "name": "NebulaSeed", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "NebulaIntensity", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "QualityOctaves", "type": "int", "count": 1, "values": [ 4 ] }
+    ]
+}

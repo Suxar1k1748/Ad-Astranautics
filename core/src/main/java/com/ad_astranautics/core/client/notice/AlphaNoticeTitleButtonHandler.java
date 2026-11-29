@@ -1,0 +1,173 @@
+package com.ad_astranautics.core.client.notice;
+
+import com.ad_astranautics.core.AdAstranauticsConstants;
+import com.ad_astranautics.core.config.Config;
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.Component;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+
+@EventBusSubscriber(modid = AdAstranauticsConstants.MODID, value = Dist.CLIENT)
+public final class AlphaNoticeTitleButtonHandler {
+
+    private static boolean autoShownThisSession = false;
+
+    private AlphaNoticeTitleButtonHandler() {}
+
+    @SubscribeEvent
+    public static void onScreenInitPost(ScreenEvent.Init.Post event) {
+        if (!(event.getScreen() instanceof TitleScreen titleScreen)) {
+            return;
+        }
+
+        int btnSize = 20;
+        int btnX = titleScreen.width - 26;
+        int btnY = 6;
+
+        Button noticeButton = new WarningIconButton(
+                btnX,
+                btnY,
+                btnSize,
+                btnSize,
+                btn -> Minecraft.getInstance().setScreen(
+                        new AlphaNoticeScreen(titleScreen, true, btnX + btnSize * 0.5f, btnY + btnSize * 0.5f)
+                )
+        );
+        noticeButton.setTooltip(Tooltip.create(Component.translatable("ad_astranautics.alpha_notice.title_button_tooltip")));
+        event.addListener(noticeButton);
+
+        if (!autoShownThisSession && !Config.isAlphaNoticeShown()) {
+            autoShownThisSession = true;
+            Minecraft mc = Minecraft.getInstance();
+            mc.tell(() -> {
+                if (mc.screen instanceof TitleScreen currentTitle) {
+                    mc.setScreen(new AlphaNoticeScreen(
+                            currentTitle,
+                            false,
+                            currentTitle.width * 0.5f,
+                            currentTitle.height * 0.5f
+                    ));
+                }
+            });
+        }
+    }
+
+    private static final class WarningIconButton extends Button {
+
+        private static final String[] TRIANGLE_ART = {
+                ".......KK.......",
+                "......KYYK......",
+                ".....KOLLOK.....",
+                ".....KYYYYK.....",
+                "....KOYKKYOK....",
+                "....KYYKKYYK....",
+                "...KOYYKKYYOK...",
+                "...KYYYKKYYYK...",
+                "..KOYYYKKYYYOK..",
+                "..KYYYYYYYYYYK..",
+                ".KOYYYYKKYYYYOK.",
+                ".KYYYYYKKYYYYYK.",
+                "KOOOOOOOOOOOOOOK",
+                ".KKKKKKKKKKKKKK."
+        };
+
+        private boolean wasHovered = false;
+        private long hoverGlitchUntil = 0L;
+
+        WarningIconButton(int x, int y, int w, int h, OnPress onPress) {
+            super(x, y, w, h, Component.empty(), onPress, DEFAULT_NARRATION);
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+            this.alpha = 1.0F;
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+            super.renderWidget(gg, mouseX, mouseY, partialTick);
+
+            long now = Util.getMillis();
+            boolean hovered = isHoveredOrFocused();
+            if (hovered && !wasHovered) {
+                hoverGlitchUntil = now + 220L;
+            }
+            wasHovered = hovered;
+
+            long period = hovered ? 1900L : 3200L;
+            long cycle = now % period;
+            boolean periodicBurst = (cycle < 140L) || (cycle > 210L && cycle < 330L);
+            boolean glitching = (now < hoverGlitchUntil) || periodicBurst;
+            long step = now / 35L;
+
+            int iconX = getX() + 2;
+            int iconY = getY() + 3;
+
+            int outline = 0xFF100C06;
+            int brightYellow = 0xFFFFEB0A;
+            int highlightYellow = 0xFFFFF878;
+            int amberShadow = 0xFFF09C00;
+            int dropShadow = 0x55000000;
+            int redGlitch = 0xFFFF1E30;
+            int cyanGlitch = 0xFF34F0FF;
+
+            for (int row = 0; row < TRIANGLE_ART.length; row++) {
+                String line = TRIANGLE_ART[row];
+                int rowShift = 0;
+                if (glitching) {
+                    int band = row / 3;
+                    long bandHash = (step * 7L + band * 13L) % 9L;
+                    if (bandHash == 0 || bandHash == 1) {
+                        rowShift = ((step + band) % 2 == 0) ? 2 : -2;
+                    } else if (bandHash == 2) {
+                        rowShift = ((step + row) % 2 == 0) ? 1 : -1;
+                    }
+                }
+
+                int ry = iconY + row;
+                for (int col = 0; col < line.length(); col++) {
+                    char ch = line.charAt(col);
+                    if (ch == '.') continue;
+
+                    boolean isExclamation = ch == 'K' && row >= 4 && row <= 11 && (col == 7 || col == 8);
+                    int exclShift = 0;
+                    if (glitching && isExclamation && ((step + row) % 3 == 0)) {
+                        exclShift = ((step * 3L + row) % 2 == 0) ? 1 : -1;
+                    }
+
+                    int px = iconX + col + rowShift + exclShift;
+                    int color = switch (ch) {
+                        case 'K' -> outline;
+                        case 'Y' -> brightYellow;
+                        case 'L' -> highlightYellow;
+                        case 'O' -> amberShadow;
+                        default -> 0;
+                    };
+                    if (color == 0) continue;
+
+                    if (glitching && isExclamation) {
+                        gg.fill(px - 1, ry, px, ry + 1, redGlitch);
+                        gg.fill(px + 1, ry, px + 2, ry + 1, cyanGlitch);
+                    } else if (glitching && rowShift != 0 && ch != 'K') {
+                        gg.fill(px - 2, ry, px - 1, ry + 1, redGlitch);
+                        gg.fill(px + 2, ry, px + 3, ry + 1, cyanGlitch);
+                    } else if (glitching && ch == 'K' && ((row + col + step) % 7 == 0)) {
+                        gg.fill(px - 1, ry, px, ry + 1, redGlitch);
+                        gg.fill(px + 1, ry, px + 2, ry + 1, cyanGlitch);
+                    }
+
+                    if (row == 13 && ch == 'K') {
+                        gg.fill(px, ry + 1, px + 1, ry + 2, dropShadow);
+                    }
+
+                    gg.fill(px, ry, px + 1, ry + 1, color);
+                }
+            }
+        }
+    }
+}

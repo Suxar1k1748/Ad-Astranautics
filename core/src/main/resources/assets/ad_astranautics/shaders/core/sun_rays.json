@@ -1,0 +1,25 @@
+{
+    "blend": {
+        "func": "add",
+        "srcrgb": "srcalpha",
+        "dstrgb": "one"
+    },
+    "vertex": "ad_astranautics:sun_rays",
+    "fragment": "ad_astranautics:sun_rays",
+    "attributes": [
+        "Position"
+    ],
+    "samplers": [
+    ],
+    "uniforms": [
+        { "name": "CustomModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "CustomProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "SunDir", "type": "float", "count": 3, "values": [ 0.0, 1.0, 0.0 ] },
+        { "name": "SunGaze", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "Time", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "RayIntensity", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "InnerColor", "type": "float", "count": 3, "values": [ 1.0, 0.96, 0.86 ] },
+        { "name": "OuterColor", "type": "float", "count": 3, "values": [ 1.0, 0.86, 0.62 ] }
+    ]
+}
+

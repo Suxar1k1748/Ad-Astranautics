@@ -1,0 +1,35 @@
+[package]
+name = "sable_rapier"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+marten.workspace = true
+
+fern.workspace = true
+jni.workspace = true
+colored.workspace = true
+log.workspace = true
+humantime.workspace = true
+
+# Ad Astranautics: the same Rapier fork and revision Sable uses, but its double-precision crate. It is imported under
+# the name `rapier3d`, so `rapier3d::prelude::{Vec3, Mat3, Rot3, ...}` resolve to the f64 glam types. SoA SIMD is
+# not available for f64 in Rapier yet, so only `parallel` is enabled.
+rapier3d = { package = "rapier3d-f64", git = "https://github.com/ryanhcode/rapier", rev = "38e92f117590862481a53df6fc69a5d893e29186", features = [
+    "parallel",
+] }
+
+rayon = "1.10.0"
+dashmap = "7.0.0-rc2"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "sable_rapier"
+path = "src/lib.rs"
+
+[[bench]]
+name = "collision_benchmark"
+harness = false
+
+[dev-dependencies]
+criterion = "0.8.2"

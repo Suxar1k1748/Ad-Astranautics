@@ -1,0 +1,202 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.143'
+    id 'idea'
+    id 'maven-publish'
+}
+
+version = mod_version
+group = mod_group_id
+
+// ---------------------------------------------------------------------------------------------------------------
+// Module layout (enforced by the compiler):
+//   core    (sourceSets.main)    -> knows nothing about content / fixes
+//   content (sourceSets.content) -> may use core
+//   fixes   (sourceSets.fixes)   -> may use core and content (compat of our blocks/mechanics with other mods);
+//                                   every fix group only applies when its target mod is installed
+// All three are packed into one jar, each in its own package: com.ad_astranautics.{..core..}, .content, .fixes
+// ---------------------------------------------------------------------------------------------------------------
+sourceSets {
+    main {
+        java { setSrcDirs(['core/src/main/java']) }
+        resources { setSrcDirs(['core/src/main/resources']) }
+    }
+    content {
+        java { setSrcDirs(['content/src/main/java']) }
+        resources { setSrcDirs(['content/src/main/resources']) }
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    fixes {
+        java { setSrcDirs(['fixes/src/main/java']) }
+        resources { setSrcDirs(['fixes/src/main/resources']) }
+        compileClasspath += sourceSets.main.output + sourceSets.content.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.content.output
+    }
+}
+
+configurations {
+    contentImplementation.extendsFrom implementation
+    contentCompileOnly.extendsFrom compileOnly
+    fixesImplementation.extendsFrom implementation
+    fixesCompileOnly.extendsFrom compileOnly
+}
+
+
+neoForge {
+    version = project.neo_version
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    runs {
+        client {
+            client()
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        gameTestServer {
+            type = "gameTestServer"
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            gameDirectory = rootProject.file('run-gametest')
+        }
+
+        configureEach {
+            jvmArguments.add('-Xmx10G')
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
+            if (it.name != 'gameTestServer') {
+                gameDirectory = rootProject.file('run')
+            }
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            // one mod, three parts: core (main) + content + fixes
+            sourceSet sourceSets.main
+            sourceSet sourceSets.content
+            sourceSet sourceSets.fixes
+        }
+    }
+}
+
+neoForge {
+    addModdingDependenciesTo(sourceSets.content)
+    addModdingDependenciesTo(sourceSets.fixes)
+}
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar', 'nested/*.jar'])
+    compileOnly fileTree(dir: 'libs/compileOnly', include: ['*.jar'])
+}
+
+tasks.named('jar', Jar).configure {
+    from sourceSets.content.output
+    from sourceSets.fixes.output
+    from('NOTICE.md')
+}
+
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "core/src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+// ---------------------------------------------------------------------------------------------------------------
+// Double-precision Sable physics natives (natives/sable_rapier, Rust).
+// Sable's Rapier library is replaced at runtime by this build (see DoublePrecisionNatives / Rapier3DNativeLoaderMixin).
+//   * the library for the build machine is compiled with cargo (toolchain pinned in natives/sable_rapier);
+//   * libraries for other platforms (e.g. the Linux server) are taken from natives/prebuilt/ when present, named
+//     ad_astranautics_sable_rapier_f64_<x86_64|aarch64>_<windows.dll|linux.so|macos.dylib>.
+//   * -Pad_astranautics.skipCargo=true skips cargo and packs only natives/prebuilt/.
+// The cargo target dir lives outside the (OneDrive-synced) project folder.
+// ---------------------------------------------------------------------------------------------------------------
+def nativesLibPrefix = 'ad_astranautics_sable_rapier_f64'
+def hostOs = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def hostArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
+def hostCpu = (hostArch == 'arm' || hostArch.startsWith('aarch64')) ? 'aarch64' : 'x86_64'
+def hostCargoLib, hostLibName
+if (hostOs.contains('win')) {
+    hostCargoLib = 'sable_rapier.dll'; hostLibName = "${nativesLibPrefix}_${hostCpu}_windows.dll"
+} else if (hostOs.contains('mac')) {
+    hostCargoLib = 'libsable_rapier.dylib'; hostLibName = "${nativesLibPrefix}_${hostCpu}_macos.dylib"
+} else {
+    hostCargoLib = 'libsable_rapier.so'; hostLibName = "${nativesLibPrefix}_${hostCpu}_linux.so"
+}
+def skipCargo = providers.gradleProperty('ad_astranautics.skipCargo').map { it.toBoolean() }.getOrElse(false)
+def localAppData = System.getenv('LOCALAPPDATA')
+def cargoTargetDir = localAppData != null
+        ? new File(localAppData, 'ad_astranautics/cargo-target')
+        : layout.buildDirectory.dir('cargo-target').get().asFile
+
+var buildSableNatives = tasks.register('buildSableNatives', Exec) {
+    group = 'build'
+    description = 'Compiles the double-precision Sable Rapier natives for this machine (cargo).'
+    enabled = !skipCargo
+    workingDir file('natives/sable_rapier')
+    environment 'CARGO_TARGET_DIR', cargoTargetDir.absolutePath
+    commandLine 'cargo', 'build', '--release', '-p', 'sable_rapier'
+    inputs.files(fileTree('natives/sable_rapier') { exclude 'target/**' })
+    outputs.file(new File(cargoTargetDir, "release/${hostCargoLib}"))
+}
+
+var packageSableNatives = tasks.register('packageSableNatives', Sync) {
+    group = 'build'
+    description = 'Collects the double-precision Sable natives and their licenses into the mod resources.'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    if (!skipCargo) {
+        dependsOn buildSableNatives
+        from(new File(cargoTargetDir, "release/${hostCargoLib}")) {
+            rename { hostLibName }
+            into 'natives/ad_astranautics'
+        }
+    }
+    from('natives/prebuilt') {
+        include "${nativesLibPrefix}_*"
+        into 'natives/ad_astranautics'
+    }
+    from('natives/sable_rapier') {
+        include 'LICENSE-SABLE.md', 'LICENSE-RAPIER'
+        into 'natives/ad_astranautics'
+    }
+    into layout.buildDirectory.dir('generated/natives')
+}
+
+sourceSets.main.resources.srcDir packageSableNatives
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.withType(ProcessResources).configureEach {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
