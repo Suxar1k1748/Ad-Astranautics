@@ -22,7 +22,7 @@ vec3 hash33(vec3 p3) {
     return fract((p3.xxy + p3.yxx) * p3.zyx);
 }
 
-float noise3(vec3 x) {
+float valueNoise3(vec3 x) {
     vec3 i = floor(x);
     vec3 f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
@@ -47,7 +47,7 @@ float fbmRot(vec3 p, int octs) {
     float amp = 0.5;
     float norm = 0.0;
     for (int i = 0; i < octs; i++) {
-        sum += amp * noise3(p);
+        sum += amp * valueNoise3(p);
         norm += amp;
         p = OCT_ROT * (p * 2.07) + vec3(11.3, 7.1, 17.7);
         amp *= 0.5;

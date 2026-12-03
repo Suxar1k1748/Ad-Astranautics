@@ -39,7 +39,7 @@ vec3 hash33(vec3 p3) {
     return fract((p3.xxy + p3.yxx) * p3.zyx);
 }
 
-float noise3(vec3 x) {
+float valueNoise3(vec3 x) {
     vec3 p = floor(x);
     vec3 f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
@@ -58,7 +58,7 @@ float fbm(vec3 p, int octs) {
     float amp = 0.5;
     float norm = 0.0;
     for (int i = 0; i < octs; i++) {
-        sum += amp * noise3(p);
+        sum += amp * valueNoise3(p);
         norm += amp;
         p = p * 2.04 + vec3(13.1, 7.7, 19.3);
         amp *= 0.5;
@@ -147,7 +147,7 @@ float evalPlanetHeight(vec3 p, int pType, int octs, vec3 seedVec, out float auxA
     if (pType == 0) {
         vec3 warp = vec3(fbm(sp * 1.45, min(octs, 3)), fbm(sp * 1.45 + vec3(5.2, 1.3, 8.7), min(octs, 3)), fbm(sp * 1.45 + vec3(9.1, 4.4, 2.9), min(octs, 3)));
         float cont = fbm(sp * 1.55 + (warp - 0.5) * 0.85, octs);
-        float ridge = 1.0 - abs(noise3(sp * 5.2 + warp * 1.4) * 2.0 - 1.0);
+        float ridge = 1.0 - abs(valueNoise3(sp * 5.2 + warp * 1.4) * 2.0 - 1.0);
         float h = cont + max(0.0, cont - 0.54) * ridge * 0.42;
         auxA = fbm(sp * 2.1 + vec3(19.4, 6.2, 11.8), min(octs, 3));
         auxB = ridge;
@@ -182,7 +182,7 @@ float evalPlanetHeight(vec3 p, int pType, int octs, vec3 seedVec, out float auxA
     }
     if (pType == 3) {
         float crust = fbm(sp * 2.2, octs);
-        float riftNoise = 1.0 - abs(noise3(sp * 5.8 + vec3(3.4, 9.1, 1.7)) * 2.0 - 1.0);
+        float riftNoise = 1.0 - abs(valueNoise3(sp * 5.8 + vec3(3.4, 9.1, 1.7)) * 2.0 - 1.0);
         float ridge = fbm(sp * 4.5, min(octs, 3));
         auxA = smoothstep(0.84, 0.97, riftNoise) * (1.0 - smoothstep(0.32, 0.58, crust));
         auxB = ridge;
@@ -212,7 +212,7 @@ float evalPlanetHeight(vec3 p, int pType, int octs, vec3 seedVec, out float auxA
         cratersRim = max(cBig.y * 0.80, cSmall.y * 0.50) * (1.0 - smoothstep(0.18, 0.50, lavaQuant));
         return clamp(crust * 0.72 + ridges * 0.16 + cBig.x * 0.34 + cSmall.x * 0.16 - lavaQuant * 0.24, 0.0, 1.0);
     }
-    vec3 wIce = vec3(noise3(sp * 1.7), noise3(sp * 1.7 + vec3(3.7)), noise3(sp * 1.7 + vec3(8.2)));
+    vec3 wIce = vec3(valueNoise3(sp * 1.7), valueNoise3(sp * 1.7 + vec3(3.7)), valueNoise3(sp * 1.7 + vec3(8.2)));
     float iceH = fbm(sp * 1.65 + (wIce - 0.5) * 0.65, octs);
     float glacierField = fbm(sp * 2.0 + vec3(14.3, 5.1, 9.7) + (wIce - 0.5) * 0.4, min(octs, 4));
     float outcropNoise = fbm(sp * 2.75 + vec3(4.2, 11.8, 2.3), min(octs, 4));
