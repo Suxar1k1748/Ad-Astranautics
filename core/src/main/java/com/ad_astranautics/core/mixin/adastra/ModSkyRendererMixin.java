@@ -22,6 +22,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaterniond;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -32,7 +33,6 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.ArrayList;
 import java.util.List;
 import org.lwjgl.opengl.GL11;
 
@@ -47,7 +47,10 @@ public abstract class ModSkyRendererMixin {
     private float ad_astranautics$local2DFade = 1.0f;
 
     @Unique
-    private boolean ad_astranautics$isMoonHost = false;
+    private boolean ad_astranautics$isHostedPlanet = false;
+
+    @Unique
+    private boolean ad_astranautics$isAirlessHost = false;
 
     @Unique
     private Matrix4f ad_astranautics$savedSystemProj;
@@ -57,6 +60,9 @@ public abstract class ModSkyRendererMixin {
 
     @Unique
     private float ad_astranautics$renderPartialTick;
+
+    @Unique
+    private Camera ad_astranautics$renderCamera;
 
     @Unique
     private Matrix4f ad_astranautics$renderFrustum;
@@ -89,17 +95,20 @@ public abstract class ModSkyRendererMixin {
 
         this.ad_astranautics$renderLevel = level;
         this.ad_astranautics$renderPartialTick = partialTick;
+        this.ad_astranautics$renderCamera = camera;
         this.ad_astranautics$renderFrustum = frustrumMatrix;
         this.ad_astranautics$renderProj = projectionMatrix;
         this.ad_astranautics$renderedStarsOrPastFog = false;
 
         OrbitManager.Planet host = OrbitManager.getPlanet(level.dimension().location().toString());
         if (host == null || host.isStar) {
-            ad_astranautics$isMoonHost = false;
+            ad_astranautics$isHostedPlanet = false;
+            ad_astranautics$isAirlessHost = false;
             ad_astranautics$local2DFade = 1.0f;
             return;
         }
-        ad_astranautics$isMoonHost = "moon".equals(host.name);
+        ad_astranautics$isHostedPlanet = true;
+        ad_astranautics$isAirlessHost = "moon".equals(host.name) || "mercury".equals(host.name);
         if (!Config.isCustomSkyEnabled()) {
             ad_astranautics$local2DFade = 1.0f;
             return;
@@ -112,7 +121,7 @@ public abstract class ModSkyRendererMixin {
 
     @Inject(method = "render", at = @At("RETURN"), remap = false)
     private void ad_astranautics$resetLocalFade(CallbackInfo ci) {
-        if (this.ad_astranautics$renderedStarsOrPastFog && this.ad_astranautics$isMoonHost
+        if (this.ad_astranautics$renderedStarsOrPastFog && this.ad_astranautics$isHostedPlanet
                 && Config.isCustomSkyEnabled() && Config.isVanillaSunMoonEnabled()
                 && this.ad_astranautics$renderLevel != null && this.ad_astranautics$renderFrustum != null) {
             Matrix4f proj = this.ad_astranautics$renderProj != null
@@ -128,6 +137,7 @@ public abstract class ModSkyRendererMixin {
             );
         }
         this.ad_astranautics$renderLevel = null;
+        this.ad_astranautics$renderCamera = null;
         this.ad_astranautics$renderFrustum = null;
         this.ad_astranautics$renderProj = null;
         this.ad_astranautics$renderedStarsOrPastFog = false;
@@ -137,7 +147,8 @@ public abstract class ModSkyRendererMixin {
             this.ad_astranautics$savedSystemProj = null;
         }
         ad_astranautics$local2DFade = 1.0f;
-        ad_astranautics$isMoonHost = false;
+        ad_astranautics$isHostedPlanet = false;
+        ad_astranautics$isAirlessHost = false;
         SpaceSkyRenderer.forceClearDepthBuffer();
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
@@ -172,9 +183,18 @@ public abstract class ModSkyRendererMixin {
                 (camY - PlanetFrame.SURFACE_VISUAL_START_Y) / Math.max(100.0, entryY - PlanetFrame.SURFACE_VISUAL_START_Y),
                 0.0, 1.0
         );
-        float starAlpha = "moon".equals(host.name)
-                ? 1.0f
-                : Math.max(baseStar * (this.renderer.renderInRain() ? 1.0f : 1.0f - rain), highAltT);
+        boolean airless = "moon".equals(host.name) || "mercury".equals(host.name);
+        float starAlpha;
+        if (airless) {
+            starAlpha = 1.0f;
+        } else {
+            float clearFactor = this.renderer.renderInRain() ? 1.0f : 1.0f - rain;
+            float minAtmoStars = "mars".equals(host.name) ? 0.22f : ("glacio".equals(host.name) ? 0.10f : 0.04f);
+            float timeOfDay = level.getTimeOfDay(partialTick);
+            float dayCos = (float) Math.cos(timeOfDay * 2.0 * Math.PI);
+            float nightFactor = Mth.clamp(-dayCos * 1.4f + 0.55f, 0.0f, 1.0f);
+            starAlpha = Math.max(Math.max(Math.max(baseStar, nightFactor), minAtmoStars) * clearFactor, highAltT);
+        }
 
         if ((Config.isStarsEnabled() || Config.isSpaceNebulaEnabled()) && starAlpha > 0.002f) {
             PlanetFrame.FaceState hostState = PlanetFrame.getClientState(host);
@@ -228,18 +248,14 @@ public abstract class ModSkyRendererMixin {
 
         float atmosWeight = switch (host.name) {
             case "moon", "mercury" -> 0.0f;
-            case "mars" -> 0.70f;
-            case "glacio" -> 0.85f;
-            case "venus" -> 0.95f;
-            default -> 0.50f;
+            case "mars" -> 0.38f;
+            case "glacio" -> 0.44f;
+            case "venus" -> 0.85f;
+            default -> 0.45f;
         };
         float worldVeil = Mth.clamp(atmosWeight * dayStrength * (1.0f - altFade), 0.0f, 1.0f);
-
-        Vec3 skyColor = level.getSkyColor(camera.getPosition(), partialTick);
-        float skyScale = 1.0f - altFade;
-        float bgR = (float) Mth.clamp(skyColor.x * skyScale, 0.0, 1.0);
-        float bgG = (float) Mth.clamp(skyColor.y * skyScale, 0.0, 1.0);
-        float bgB = (float) Mth.clamp(skyColor.z * skyScale, 0.0, 1.0);
+        Vector3f sunDirLocal = SpaceSkyRenderer.computeHostStarLocalDir(host, hostState, camera);
+        FogRenderer.setupNoFog();
 
         SpaceSkyRenderer.renderPlanetInDimensionSky(
                 host,
@@ -248,7 +264,9 @@ public abstract class ModSkyRendererMixin {
                 frustrumMatrix,
                 projectionMatrix,
                 worldVeil,
-                (dx, dy, dz, out) -> out.set(bgR, bgG, bgB),
+                (dx, dy, dz, out) -> SpaceSkyRenderer.samplePlanetarySkyColor(
+                        host.name, dayStrength, altFade, sunDirLocal, dx, dy, dz, out
+                ),
                 level,
                 partialTick
         );
@@ -270,7 +288,7 @@ public abstract class ModSkyRendererMixin {
             ),
             remap = false
     )
-    private void ad_astranautics$redirectMoonSkyDome(
+    private void ad_astranautics$redirectHostSkyDome(
             ModSkyRenderer instance,
             Tesselator tesselator,
             ClientLevel level,
@@ -278,9 +296,31 @@ public abstract class ModSkyRendererMixin {
             PoseStack poseStack,
             Matrix4f projectionMatrix
     ) {
-        if (ad_astranautics$isMoonHost && Config.isCustomSkyEnabled()) {
+        if (ad_astranautics$isHostedPlanet && Config.isCustomSkyEnabled()) {
             RenderSystem.clearColor(0.0F, 0.0F, 0.0F, 1.0F);
             RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+
+            if (!ad_astranautics$isAirlessHost && this.ad_astranautics$renderCamera != null && this.ad_astranautics$renderFrustum != null) {
+                OrbitManager.Planet host = OrbitManager.getPlanet(level.dimension().location().toString());
+                if (host != null && !host.isStar) {
+                    PlanetFrame.FaceState hostState = PlanetFrame.getClientState(host);
+                    double altDist = PlanetFrame.surfaceVisualAltitudeOffset(host, this.ad_astranautics$renderCamera.getPosition().y);
+                    float altFadeT = Mth.clamp((float) ((altDist - 45.0) / Math.max(1.0, PlanetFrame.ENTRY_ALTITUDE_OFFSET - 45.0)), 0.0f, 1.0f);
+                    float altFade = altFadeT * altFadeT * (3.0f - 2.0f * altFadeT);
+                    float timeOfDay = level.getTimeOfDay(partialTick);
+                    float dayCos = (float) Math.cos(timeOfDay * 2.0 * Math.PI);
+                    float dayStrength = Mth.clamp(dayCos * 1.4f + 0.25f, 0.0f, 1.0f);
+                    Vector3f sunDirLocal = SpaceSkyRenderer.computeHostStarLocalDir(host, hostState, this.ad_astranautics$renderCamera);
+                    SpaceSkyRenderer.renderPlanetarySkyDome(
+                            host,
+                            dayStrength,
+                            altFade,
+                            sunDirLocal,
+                            this.ad_astranautics$renderFrustum,
+                            projectionMatrix
+                    );
+                }
+            }
             return;
         }
         instance.renderSky(tesselator, level, partialTick, poseStack, projectionMatrix);
@@ -295,21 +335,11 @@ public abstract class ModSkyRendererMixin {
             remap = false
     )
     private List<SkyRenderable> ad_astranautics$filterReplacedPlanetSprites(PlanetRenderer rendererInstance) {
-        boolean customSky = Config.isCustomSkyEnabled();
-        if (!customSky) {
-            return rendererInstance.skyRenderables();
-        }
-        if (ad_astranautics$isMoonHost) {
+        if (ad_astranautics$isHostedPlanet && Config.isCustomSkyEnabled()) {
+            // полностью заменяем 2D-спрайты ад астры на 3D-космос (включая vicinus, фейковые солнца и луны)
             return List.of();
         }
-        List<SkyRenderable> original = rendererInstance.skyRenderables();
-        if (original == null || original.isEmpty()) return List.of();
-        List<SkyRenderable> filtered = new ArrayList<>(original.size());
-        for (SkyRenderable r : original) {
-            if (r == null || isReplacedPlanetSprite(r.texture())) continue;
-            filtered.add(r);
-        }
-        return filtered;
+        return rendererInstance.skyRenderables();
     }
 
     @Inject(method = "renderSkyRenderable", at = @At("HEAD"), cancellable = true, remap = false)
@@ -343,18 +373,6 @@ public abstract class ModSkyRendererMixin {
         if (ad_astranautics$local2DFade < 0.995f) {
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         }
-    }
-
-    @Unique
-    private static boolean isReplacedPlanetSprite(ResourceLocation texture) {
-        if (texture == null) return false;
-        String path = texture.getPath();
-        return path.endsWith("earth.png")
-                || path.endsWith("venus.png")
-                || path.endsWith("mercury.png")
-                || path.endsWith("mars.png")
-                || path.endsWith("moon.png")
-                || path.endsWith("glacio.png");
     }
 
     @Unique

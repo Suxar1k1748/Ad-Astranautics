@@ -53,25 +53,12 @@ public class EarthSkyRenderer {
         float celestialAngle = level.getTimeOfDay(partialTick);
         float rainFactor = level.getRainLevel(partialTick);
 
-        float sunAngleRad = celestialAngle * 2.0f * (float) Math.PI;
-
         boolean vanillaSunMoon = Config.isVanillaSunMoonEnabled();
 
         // при ванильных солнце и луне эклиптику не наклоняем, чтобы свечение неба совпадало с диском
-        float axialTiltRad = vanillaSunMoon ? 0.0f : (float) Math.toRadians(28.0);
-
-        float rawSunX = -(float) Math.sin(sunAngleRad);
-        float rawSunY = (float) Math.cos(sunAngleRad);
-        float rawSunZ = 0.0f;
-
-        Vector3f sunDir = new Vector3f(rawSunX, rawSunY, rawSunZ);
-        // наклон на юг по X оставляет восход и закат синхронными с ванильным светом
-        sunDir.rotateX(axialTiltRad);
-        sunDir.normalize();
-
-        Vector3f moonDir = new Vector3f(-sunDir.x(), -sunDir.y(), -sunDir.z());
-        moonDir.rotateX((float) Math.toRadians(5.14));
-        moonDir.normalize();
+        float axialTiltDeg = vanillaSunMoon ? 0.0f : 28.0f;
+        Vector3f sunDir = computeDiurnalSunDir(level, partialTick, axialTiltDeg);
+        Vector3f moonDir = computeDiurnalMoonDir(level, partialTick, !vanillaSunMoon);
 
         float dayFactor = (float) Mth.clamp((sunDir.y() + 0.15f) / 0.35f, 0.0f, 1.0f);
         float nightFactor = 1.0f - dayFactor;
@@ -205,13 +192,11 @@ public class EarthSkyRenderer {
             ClientLevel level
     ) {
         if (level == null || camera == null) return;
-        float celestialAngle = level.getTimeOfDay(partialTick);
         float rainFactor = level.getRainLevel(partialTick);
         float fadeAlpha = Math.max(0.0f, 1.0f - rainFactor * 0.9f);
         if (fadeAlpha <= 0.002f) return;
 
-        float sunAngleRad = celestialAngle * 2.0f * (float) Math.PI;
-        Vector3f sunDir = new Vector3f(-(float) Math.sin(sunAngleRad), (float) Math.cos(sunAngleRad), 0.0f).normalize();
+        Vector3f sunDir = computeDiurnalSunDir(level, partialTick, 0.0f);
         Vector3f moonDir = new Vector3f(-sunDir.x(), -sunDir.y(), -sunDir.z()).normalize();
         float dayFactor = (float) Mth.clamp((sunDir.y() + 0.15f) / 0.35f, 0.0f, 1.0f);
 
@@ -254,6 +239,30 @@ public class EarthSkyRenderer {
             RenderSystem.defaultBlendFunc();
             RenderSystem.setProjectionMatrix(savedSystemProj, savedSorting != null ? savedSorting : VertexSorting.DISTANCE_TO_ORIGIN);
         }
+    }
+
+    public static Vector3f computeDiurnalSunDir(ClientLevel level, float partialTick, float axialTiltDeg) {
+        if (level == null) return new Vector3f(0.0f, 1.0f, 0.0f);
+        float sunAngleRad = level.getTimeOfDay(partialTick) * 2.0f * (float) Math.PI;
+        Vector3f sunDir = new Vector3f(-(float) Math.sin(sunAngleRad), (float) Math.cos(sunAngleRad), 0.0f);
+        if (Math.abs(axialTiltDeg) > 1e-4f) {
+            sunDir.rotateX((float) Math.toRadians(axialTiltDeg));
+        }
+        return sunDir.normalize();
+    }
+
+    public static Vector3f computeDiurnalMoonDir(ClientLevel level, float partialTick) {
+        boolean tilted = Config.isCustomSkyEnabled() && !Config.isVanillaSunMoonEnabled();
+        return computeDiurnalMoonDir(level, partialTick, tilted);
+    }
+
+    private static Vector3f computeDiurnalMoonDir(ClientLevel level, float partialTick, boolean tilted) {
+        Vector3f sunDir = computeDiurnalSunDir(level, partialTick, tilted ? 28.0f : 0.0f);
+        Vector3f moonDir = new Vector3f(-sunDir.x(), -sunDir.y(), -sunDir.z());
+        if (tilted) {
+            moonDir.rotateX((float) Math.toRadians(5.14));
+        }
+        return moonDir.normalize();
     }
 
     private static void renderRealStars(

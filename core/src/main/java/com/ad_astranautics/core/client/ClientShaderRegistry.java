@@ -19,6 +19,7 @@ public class ClientShaderRegistry {
     private static ShaderInstance spaceNebulaShader;
     private static ShaderInstance spaceDustShader;
     private static ShaderInstance spaceMeteorsShader;
+    private static ShaderInstance planetScanWaveShader;
 
     @SubscribeEvent
     public static void onRegisterShaders(RegisterShadersEvent event) throws IOException {
@@ -87,6 +88,15 @@ public class ClientShaderRegistry {
             ),
             shader -> spaceMeteorsShader = shader
         );
+
+        event.registerShader(
+            new ShaderInstance(
+                event.getResourceProvider(),
+                ResourceLocation.fromNamespaceAndPath("ad_astranautics", "planet_scan_wave"),
+                DefaultVertexFormat.POSITION_TEX_COLOR
+            ),
+            shader -> planetScanWaveShader = shader
+        );
     }
 
     public static ShaderInstance getTwinklingStarsShader() {
@@ -115,5 +125,9 @@ public class ClientShaderRegistry {
 
     public static ShaderInstance getSpaceMeteorsShader() {
         return spaceMeteorsShader;
+    }
+
+    public static ShaderInstance getPlanetScanWaveShader() {
+        return planetScanWaveShader;
     }
 }

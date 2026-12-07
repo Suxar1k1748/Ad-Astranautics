@@ -393,21 +393,21 @@ public final class PlanetFrame {
             return smoothstep(240.0, 1500.0, altitudeDist);
         }
         boolean yellowHost = isYellowSunHost(nearestPlanet);
-        if ("sun".equals(bodyName)) {
-            if ("moon".equals(nearestPlanet.name)) {
-                return 1.0f;
+        if ("earth".equals(nearestPlanet.name)) {
+            if ("sun".equals(bodyName)) {
+                return smoothstep(125.0, 650.0, altitudeDist);
             }
-            return yellowHost
-                    ? smoothstep(125.0, 650.0, altitudeDist)
-                    : smoothstep(280.0, 2800.0, altitudeDist);
+            if ("blue_sun".equals(bodyName)) {
+                return smoothstep(280.0, 2800.0, altitudeDist);
+            }
+            return 1.0f;
+        }
+        // для всех остальных планет главное светило синхронизировано в 3D до самой поверхности
+        if ("sun".equals(bodyName)) {
+            return yellowHost ? 1.0f : Mth.lerp(smoothstep(280.0, 2800.0, altitudeDist), 0.55f, 1.0f);
         }
         if ("blue_sun".equals(bodyName)) {
-            if ("moon".equals(nearestPlanet.name)) {
-                return Mth.lerp(smoothstep(280.0, 2800.0, altitudeDist), 0.42f, 1.0f);
-            }
-            return yellowHost
-                    ? smoothstep(280.0, 2800.0, altitudeDist)
-                    : smoothstep(125.0, 650.0, altitudeDist);
+            return !yellowHost ? 1.0f : Mth.lerp(smoothstep(280.0, 2800.0, altitudeDist), 0.45f, 1.0f);
         }
         return 1.0f;
     }

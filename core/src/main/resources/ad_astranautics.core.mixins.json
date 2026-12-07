@@ -96,6 +96,7 @@
     "client.MinecraftMixin",
     "client.ReceivingLevelScreenMixin",
     "client.EntityRendererMixin",
+    "client.HumanoidArmorLayerMixin",
     "client.EntityShipLightMixin",
     "client.DebugScreenOverlayMixin",
     "client.CameraSeatRiderMixin",

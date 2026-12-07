@@ -1,5 +1,6 @@
 package com.ad_astranautics.core.client.notice;
 
+import com.ad_astranautics.core.client.scanner.PlanetScannerClient;
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.notice.AlphaNoticeInfo;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -52,10 +53,19 @@ public class AlphaNoticeScreen extends Screen {
 
     private static final List<ChangelogEntry> CHANGELOG_ENTRIES = List.of(
             new ChangelogEntry(
+                    "0.2.1",
+                    "ad_astranautics.alpha_notice.changelog.v0_2_1.title",
+                    "ad_astranautics.alpha_notice.changelog.v0_2_1.date",
+                    true,
+                    "ad_astranautics.alpha_notice.changelog.v0_2_1.item1",
+                    "ad_astranautics.alpha_notice.changelog.v0_2_1.item2",
+                    "ad_astranautics.alpha_notice.changelog.v0_2_1.item3"
+            ),
+            new ChangelogEntry(
                     "0.2.0",
                     "ad_astranautics.alpha_notice.changelog.v0_2_0.title",
                     "ad_astranautics.alpha_notice.changelog.v0_2_0.date",
-                    true,
+                    false,
                     "ad_astranautics.alpha_notice.changelog.v0_2_0.item1",
                     "ad_astranautics.alpha_notice.changelog.v0_2_0.item2",
                     "ad_astranautics.alpha_notice.changelog.v0_2_0.item3",
@@ -637,11 +647,18 @@ public class AlphaNoticeScreen extends Screen {
         }
     }
 
+    private static Component formatChangelogNote(String itemKey) {
+        if ("ad_astranautics.alpha_notice.changelog.v0_2_1.item1".equals(itemKey)) {
+            return Component.translatable(itemKey, PlanetScannerClient.getScanKeyDisplayName());
+        }
+        return Component.translatable(itemKey);
+    }
+
     private int computeEntryBodyHeight(ChangelogEntry entry, int contentW) {
         int wrapW = Math.max(40, contentW - 10);
         int bodyH = 4;
         for (String itemKey : entry.noteKeys()) {
-            List<FormattedCharSequence> lines = font.split(Component.translatable(itemKey), wrapW);
+            List<FormattedCharSequence> lines = font.split(formatChangelogNote(itemKey), wrapW);
             bodyH += lines.size() * 10 + 2;
         }
         return bodyH + 2;
@@ -789,7 +806,7 @@ public class AlphaNoticeScreen extends Screen {
                                 int wrapW = Math.max(40, contentW - 10);
                                 for (String itemKey : entry.noteKeys()) {
                                     gg.fill(clipLeft + 4, textY + 3, clipLeft + 6, textY + 5, dotColor);
-                                    textY = drawWrapped(gg, Component.translatable(itemKey), clipLeft + 9, textY, wrapW, textColor, 10);
+                                    textY = drawWrapped(gg, formatChangelogNote(itemKey), clipLeft + 9, textY, wrapW, textColor, 10);
                                     textY += 2;
                                 }
                             }

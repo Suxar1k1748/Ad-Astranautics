@@ -274,6 +274,180 @@ public class SpaceSkyRenderer {
         }
     }
 
+    public static Vector3f computeHostStarLocalDir(OrbitManager.Planet hostPlanet, PlanetFrame.FaceState hostState, Camera camera) {
+        if (hostPlanet == null || camera == null) {
+            return new Vector3f(0.0f, 1.0f, 0.0f);
+        }
+        String starName = "glacio".equals(hostPlanet.name) ? "blue_sun" : "sun";
+        OrbitManager.Planet star = OrbitManager.getPlanet(starName);
+        if (star == null) {
+            return new Vector3f(0.0f, 1.0f, 0.0f);
+        }
+        Vec3 camPos = camera.getPosition();
+        Vector3d virtualCam = PlanetFrame.renderVirtualSpaceCameraPos(hostPlanet, hostState, camPos.x, camPos.y, camPos.z);
+        double dx = OrbitManager.getRenderPlanetX(starName) - virtualCam.x;
+        double dy = star.surfaceY - virtualCam.y;
+        double dz = OrbitManager.getRenderPlanetZ(starName) - virtualCam.z;
+        double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (len < 1.0) {
+            return new Vector3f(0.0f, 1.0f, 0.0f);
+        }
+        PlanetFrame.CubeFace face = hostState != null ? hostState.face() : PlanetFrame.CubeFace.TOP;
+        Quaterniond frameInv = PlanetFrame.renderFrameRotation(hostPlanet, face).invert(new Quaterniond());
+        Vector3d localDir = frameInv.transform(new Vector3d(dx / len, dy / len, dz / len));
+        if (localDir.lengthSquared() < 1e-8) {
+            return new Vector3f(0.0f, 1.0f, 0.0f);
+        }
+        localDir.normalize();
+        return new Vector3f((float) localDir.x, (float) localDir.y, (float) localDir.z);
+    }
+
+    public static void samplePlanetarySkyColor(
+            String hostName,
+            float dayStrength,
+            float altFade,
+            Vector3fc sunDirLocal,
+            float nx, float ny, float nz,
+            Vector3f outRgb
+    ) {
+        float horizonHaze = (float) Math.exp(-ny * ny * 6.5) * Mth.lerp(altFade, 0.95f, 0.25f);
+        float verticalT = Mth.clamp((ny + 0.35f) / 1.05f, 0.0f, 1.0f);
+        verticalT = verticalT * verticalT * (3.0f - 2.0f * verticalT);
+
+        float dayZenR, dayZenG, dayZenB, dayHorR, dayHorG, dayHorB;
+        float ngtZenR, ngtZenG, ngtZenB, ngtHorR, ngtHorG, ngtHorB;
+        float glowR, glowG, glowB, glowStrength;
+
+        switch (hostName != null ? hostName : "") {
+            case "mars" -> {
+                dayZenR = 0.24f; dayZenG = 0.14f; dayZenB = 0.13f;
+                dayHorR = 0.56f; dayHorG = 0.33f; dayHorB = 0.21f;
+                ngtZenR = 0.008f; ngtZenG = 0.005f; ngtZenB = 0.009f;
+                ngtHorR = 0.048f; ngtHorG = 0.022f; ngtHorB = 0.020f;
+                glowR = 0.88f; glowG = 0.54f; glowB = 0.30f;
+                glowStrength = 0.26f;
+            }
+            case "glacio" -> {
+                dayZenR = 0.14f; dayZenG = 0.25f; dayZenB = 0.40f;
+                dayHorR = 0.40f; dayHorG = 0.62f; dayHorB = 0.78f;
+                ngtZenR = 0.004f; ngtZenG = 0.009f; ngtZenB = 0.018f;
+                ngtHorR = 0.024f; ngtHorG = 0.046f; ngtHorB = 0.075f;
+                glowR = 0.52f; glowG = 0.84f; glowB = 1.00f;
+                glowStrength = 0.28f;
+            }
+            case "venus" -> {
+                dayZenR = 0.46f; dayZenG = 0.29f; dayZenB = 0.11f;
+                dayHorR = 0.74f; dayHorG = 0.49f; dayHorB = 0.19f;
+                ngtZenR = 0.024f; ngtZenG = 0.014f; ngtZenB = 0.008f;
+                ngtHorR = 0.075f; ngtHorG = 0.045f; ngtHorB = 0.020f;
+                glowR = 0.94f; glowG = 0.70f; glowB = 0.34f;
+                glowStrength = 0.22f;
+            }
+            default -> {
+                outRgb.set(0.0f, 0.0f, 0.0f);
+                return;
+            }
+        }
+
+        float dr = Mth.lerp(horizonHaze, Mth.lerp(verticalT, dayHorR * 0.75f, dayZenR), dayHorR);
+        float dg = Mth.lerp(horizonHaze, Mth.lerp(verticalT, dayHorG * 0.75f, dayZenG), dayHorG);
+        float db = Mth.lerp(horizonHaze, Mth.lerp(verticalT, dayHorB * 0.75f, dayZenB), dayHorB);
+
+        if (sunDirLocal != null) {
+            float sunDot = Math.max(0.0f, nx * sunDirLocal.x() + ny * sunDirLocal.y() + nz * sunDirLocal.z());
+            float solarScatter = (float) Math.pow(sunDot, 4.0) * glowStrength * (1.0f - altFade * 0.75f);
+            dr += glowR * solarScatter;
+            dg += glowG * solarScatter;
+            db += glowB * solarScatter;
+        }
+
+        float nr = Mth.lerp(horizonHaze, ngtZenR, ngtHorR);
+        float ng = Mth.lerp(horizonHaze, ngtZenG, ngtHorG);
+        float nb = Mth.lerp(horizonHaze, ngtZenB, ngtHorB);
+
+        float r = Mth.lerp(dayStrength, nr, dr);
+        float g = Mth.lerp(dayStrength, ng, dg);
+        float b = Mth.lerp(dayStrength, nb, db);
+
+        float spaceFade = 1.0f - Mth.clamp(altFade, 0.0f, 1.0f);
+        outRgb.set(Mth.clamp(r * spaceFade, 0.0f, 1.0f), Mth.clamp(g * spaceFade, 0.0f, 1.0f), Mth.clamp(b * spaceFade, 0.0f, 1.0f));
+    }
+
+    public static void renderPlanetarySkyDome(
+            OrbitManager.Planet hostPlanet,
+            float dayStrength,
+            float altFade,
+            Vector3fc sunDirLocal,
+            Matrix4f frustumMatrix,
+            Matrix4f projectionMatrix
+    ) {
+        if (hostPlanet == null || frustumMatrix == null || altFade >= 0.995f) return;
+        ShaderInstance posColorShader = GameRenderer.getPositionColorShader();
+        if (posColorShader == null) return;
+
+        Matrix4f skyProj = resolveUnbobbedProjectionMatrix(projectionMatrix);
+        Matrix4fStack poseStack = RenderSystem.getModelViewStack();
+        poseStack.pushMatrix();
+        try {
+            poseStack.set(frustumMatrix);
+            RenderSystem.applyModelViewMatrix();
+
+            RenderSystem.disableDepthTest();
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
+            RenderSystem.disableBlend();
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+
+            Tesselator tesselator = Tesselator.getInstance();
+            BufferBuilder bb = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            Vector3f c00 = new Vector3f();
+            Vector3f c10 = new Vector3f();
+            Vector3f c11 = new Vector3f();
+            Vector3f c01 = new Vector3f();
+
+            final int stacks = 12;
+            final int slices = 24;
+            final float radius = 80.0f;
+            for (int i = 0; i < stacks; i++) {
+                float phi0 = (float) (-Math.PI * 0.5 + Math.PI * i / stacks);
+                float phi1 = (float) (-Math.PI * 0.5 + Math.PI * (i + 1) / stacks);
+                float y0 = (float) Math.sin(phi0);
+                float r0 = (float) Math.cos(phi0);
+                float y1 = (float) Math.sin(phi1);
+                float r1 = (float) Math.cos(phi1);
+
+                for (int j = 0; j < slices; j++) {
+                    float th0 = (float) (2.0 * Math.PI * j / slices);
+                    float th1 = (float) (2.0 * Math.PI * (j + 1) / slices);
+                    float x00 = r0 * (float) Math.cos(th0), z00 = r0 * (float) Math.sin(th0);
+                    float x10 = r0 * (float) Math.cos(th1), z10 = r0 * (float) Math.sin(th1);
+                    float x11 = r1 * (float) Math.cos(th1), z11 = r1 * (float) Math.sin(th1);
+                    float x01 = r1 * (float) Math.cos(th0), z01 = r1 * (float) Math.sin(th0);
+
+                    samplePlanetarySkyColor(hostPlanet.name, dayStrength, altFade, sunDirLocal, x00, y0, z00, c00);
+                    samplePlanetarySkyColor(hostPlanet.name, dayStrength, altFade, sunDirLocal, x10, y0, z10, c10);
+                    samplePlanetarySkyColor(hostPlanet.name, dayStrength, altFade, sunDirLocal, x11, y1, z11, c11);
+                    samplePlanetarySkyColor(hostPlanet.name, dayStrength, altFade, sunDirLocal, x01, y1, z01, c01);
+
+                    bb.addVertex(x00 * radius, y0 * radius, z00 * radius).setColor(c00.x, c00.y, c00.z, 1.0f);
+                    bb.addVertex(x10 * radius, y0 * radius, z10 * radius).setColor(c10.x, c10.y, c10.z, 1.0f);
+                    bb.addVertex(x11 * radius, y1 * radius, z11 * radius).setColor(c11.x, c11.y, c11.z, 1.0f);
+                    bb.addVertex(x01 * radius, y1 * radius, z01 * radius).setColor(c01.x, c01.y, c01.z, 1.0f);
+                }
+            }
+            BufferUploader.drawWithShader(bb.buildOrThrow());
+        } finally {
+            RenderSystem.enableCull();
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+            poseStack.popMatrix();
+            RenderSystem.applyModelViewMatrix();
+            if (skyProj != null) {
+                RenderSystem.setProjectionMatrix(skyProj, VertexSorting.DISTANCE_TO_ORIGIN);
+            }
+        }
+    }
+
     public static void renderPlanetInDimensionSky(
             OrbitManager.Planet hostPlanet,
             PlanetFrame.FaceState hostState,
@@ -427,27 +601,9 @@ public class SpaceSkyRenderer {
         Quaternionf frameInvF = new Quaternionf((float) frameInvD.x(), (float) frameInvD.y(), (float) frameInvD.z(), (float) frameInvD.w());
         Matrix4f rotatedFrustum = new Matrix4f(frustumMatrix).rotate(frameInvF);
 
+        // без искусственного подъема к зениту: светила и планеты на поверхности стоят в тех же 3D направлениях, что и в космосе
         double surfaceLiftRad = 0.0;
         Vector3d surfaceZenithSpace = null;
-        if (hostPlanet != null) {
-            double fadeEnd = PlanetFrame.ENTRY_ALTITUDE_OFFSET - 10.0;
-            double liftT = Mth.clamp(
-                    (closestDist - PlanetFrame.SURFACE_VISUAL_CLOSE_ALTITUDE)
-                            / Math.max(1.0, fadeEnd - PlanetFrame.SURFACE_VISUAL_CLOSE_ALTITUDE),
-                    0.0, 1.0
-            );
-            double surfaceWeight = 1.0 - (liftT * liftT * (3.0 - 2.0 * liftT));
-            if (surfaceWeight > 1e-4) {
-                double maxLiftDeg = "moon".equals(hostPlanet.name) ? 18.0 : 12.0;
-                surfaceLiftRad = Math.toRadians(maxLiftDeg) * surfaceWeight;
-                surfaceZenithSpace = frameInvD.transformInverse(new Vector3d(0.0, 1.0, 0.0));
-                if (surfaceZenithSpace.lengthSquared() > 1e-8) {
-                    surfaceZenithSpace.normalize();
-                } else {
-                    surfaceZenithSpace = null;
-                }
-            }
-        }
 
         // лучи рисуем до планет и солнц, чтобы ближние планеты перекрывали их по порядку отрисовки
         float gazeDt = computeGazeDt();
@@ -1126,7 +1282,7 @@ public class SpaceSkyRenderer {
                 );
                 float altSmooth = (float) (altT * altT * (3.0 - 2.0 * altT));
                 boolean airless = "moon".equals(host.name) || "mercury".equals(host.name);
-                float surfaceVis = "moon".equals(host.name) ? 1.0f : ("earth".equals(host.name) ? 0.105f : (airless ? 0.24f : 0.18f));
+                float surfaceVis = "earth".equals(host.name) ? 0.105f : (airless ? 0.90f : 0.22f);
                 rawIntensity *= Mth.lerp(altSmooth, surfaceVis, 1.0f);
             } else {
                 rawIntensity *= 0.105f;

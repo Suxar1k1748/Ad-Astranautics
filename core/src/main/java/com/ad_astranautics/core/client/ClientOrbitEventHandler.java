@@ -3,6 +3,7 @@ package com.ad_astranautics.core.client;
 import com.ad_astranautics.core.AdAstranauticsConstants;
 import com.ad_astranautics.core.CorePhysicsBridge;
 import com.ad_astranautics.core.client.light.PlotDynamicLightManager;
+import com.ad_astranautics.core.client.scanner.PlanetScannerClient;
 import com.ad_astranautics.core.event.OrbitEventHandler;
 import com.ad_astranautics.core.flag.client.FlagWaypointRenderer;
 import com.ad_astranautics.core.gravity.GravityFieldManager;
@@ -64,6 +65,7 @@ public final class ClientOrbitEventHandler {
         GravityFieldManager.cleanUpClient();
         CorePhysicsBridge.cleanUp();
         FlagWaypointRenderer.clearCache();
+        PlanetScannerClient.reset();
         // в сингле/SPS OrbitManager сбрасывается позже в OrbitEventHandler.onServerStopped уже после сохранения OrbitSavedData
         if (Minecraft.getInstance().getSingleplayerServer() == null
                 && !OrbitEventHandler.isServerRunning()

@@ -26,7 +26,7 @@ public final class AlphaNoticeInfo {
         return ModList.get()
                 .getModContainerById(AdAstranauticsConstants.MODID)
                 .map(container -> container.getModInfo().getVersion().toString())
-                .orElse("0.2.0-beta");
+                .orElse("0.2.1-beta");
     }
 
     public static boolean matchesChangelogVersion(@Nullable String modVersion, String entryPrefix) {
