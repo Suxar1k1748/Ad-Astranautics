@@ -152,7 +152,9 @@ public class SteelEngineRenderer implements BlockEntityRenderer<SteelEngineBlock
 
             int power = item.power();
             float flameLength = item.flameLength();
-            float[] colorRgb = SteelEngineBlockEntity.FLAME_COLORS[Math.min(15, Math.max(0, power))];
+            boolean cryo = item.engine().isRunningCryoFuel();
+            float[][] palette = cryo ? SteelEngineBlockEntity.CRYO_FLAME_COLORS : SteelEngineBlockEntity.FLAME_COLORS;
+            float[] colorRgb = palette[Math.min(15, Math.max(0, power))];
             int r = (int) (colorRgb[0] * 255);
             int g = (int) (colorRgb[1] * 255);
             int b = (int) (colorRgb[2] * 255);
@@ -162,7 +164,10 @@ public class SteelEngineRenderer implements BlockEntityRenderer<SteelEngineBlock
                 float innerLength = flameLength * (0.50f + (power / 15.0f) * 0.18f);
                 float innerHalfSize = NOZZLE_BASE_RADIUS * 0.52f;
                 int coreAlpha = Math.min(255, outerAlpha + 24);
-                renderStraightSquareFlameMesh(flameConsumer, mat, innerLength, innerHalfSize, 255, 250, 224, coreAlpha, true);
+                int coreR = cryo ? 218 : 255;
+                int coreG = 250;
+                int coreB = cryo ? 255 : 224;
+                renderStraightSquareFlameMesh(flameConsumer, mat, innerLength, innerHalfSize, coreR, coreG, coreB, coreAlpha, true);
             }
 
             renderStraightSquareFlameMesh(flameConsumer, mat, flameLength, NOZZLE_BASE_RADIUS, r, g, b, outerAlpha, false);

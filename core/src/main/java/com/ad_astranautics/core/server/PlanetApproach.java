@@ -232,7 +232,7 @@ public final class PlanetApproach {
         if (last != null && now - last < 20L)
             return;
         LAST_PRELOAD.put(ssl.getUniqueId(), now);
-        int radius = distance < 600 ? 6 : distance < 2500 ? 4 : distance < 8000 ? 3 : 2;
+        int radius = distance < 600 ? 3 : distance < 2500 ? 2 : 1;
         double[] landingXZ = PlanetTransit.previewLandingXZ(space, p, local, ssl, null);
         int cx = Mth.floor(landingXZ[0]) >> 4;
         int cz = Mth.floor(landingXZ[1]) >> 4;

@@ -7,6 +7,7 @@ import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.ad_astranautics.core.client.EarthSkyRenderer;
 import com.ad_astranautics.core.client.SpaceSkyRenderer;
@@ -76,24 +77,32 @@ public class ClientLevelMixin {
         }
     }
 
+    @Inject(method = "getSkyColor", at = @At("HEAD"), cancellable = true)
+    private void ad_astranautics$shortCircuitSpaceSkyColor(Vec3 pPos, float pPartialTick, CallbackInfoReturnable<Vec3> cir) {
+        if (Minecraft.getInstance().cameraEntity == null) {
+            return;
+        }
+        ClientLevel level = (ClientLevel) (Object) this;
+        boolean isSpace = SpaceUtil.isSpaceLevel(level);
+        boolean customSky = Config.isCustomSkyEnabled();
+        String dimPath = level.dimension().location().getPath();
+        boolean isMoon = "ad_astra".equals(level.dimension().location().getNamespace()) && dimPath.equals("moon");
+        double y = Minecraft.getInstance().cameraEntity.getY();
+        double fadeStart = customSky ? 500.0 : 1200.0;
+        if (isSpace || (isMoon && customSky) || y >= fadeStart + 400.0) {
+            cir.setReturnValue(Vec3.ZERO);
+        }
+    }
+
     @Inject(method = "getSkyColor", at = @At("RETURN"), cancellable = true)
     private void ad_astranautics$modifySkyColor(Vec3 pPos, float pPartialTick, CallbackInfoReturnable<Vec3> cir) {
         if (Minecraft.getInstance().cameraEntity != null) {
             double y = Minecraft.getInstance().cameraEntity.getY();
             ClientLevel level = (ClientLevel) (Object) this;
-            String dimPath = level.dimension().location().getPath();
-            boolean isSpace = SpaceUtil.isSpaceLevel(level);
-            boolean isMoon = "ad_astra".equals(level.dimension().location().getNamespace()) && dimPath.equals("moon");
-
             boolean customSky = Config.isCustomSkyEnabled();
-            if (isMoon && customSky) {
-                cir.setReturnValue(Vec3.ZERO);
-                return;
-            }
-
             double fadeStart = customSky ? 500.0 : 1200.0;
-            if (isSpace || y >= fadeStart) {
-                float skyFactor = isSpace ? 1.0F : (float) Mth.clamp((y - fadeStart) / 400.0, 0.0, 1.0);
+            if (y >= fadeStart && y < fadeStart + 400.0 && !SpaceUtil.isSpaceLevel(level)) {
+                float skyFactor = (float) Mth.clamp((y - fadeStart) / 400.0, 0.0, 1.0);
                 Vec3 originalColor = cir.getReturnValue();
 
                 double newR = Mth.lerp(skyFactor, originalColor.x, 0.0);
@@ -102,6 +111,13 @@ public class ClientLevelMixin {
 
                 cir.setReturnValue(new Vec3(newR, newG, newB));
             }
+        }
+    }
+
+    @Inject(method = "animateTick", at = @At("HEAD"), cancellable = true)
+    private void ad_astranautics$skipSpaceAnimateTick(int pPosX, int pPosY, int pPosZ, CallbackInfo ci) {
+        if (SpaceUtil.isSpaceLevel((ClientLevel) (Object) this)) {
+            ci.cancel();
         }
     }
 

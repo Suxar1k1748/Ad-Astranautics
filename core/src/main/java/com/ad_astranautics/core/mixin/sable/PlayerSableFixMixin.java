@@ -1,6 +1,6 @@
 package com.ad_astranautics.core.mixin.sable;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
@@ -58,15 +58,12 @@ public abstract class PlayerSableFixMixin {
     private void ad_astranautics$crossDimensionCanInteract(BlockPos pos, double dist, CallbackInfoReturnable<Boolean> cir) {
         if (pos == null) return;
         Player player = (Player) (Object) this;
-        if (ShipyardManager.isShipyardPlot(pos) || SpaceUtil.isSablePlotChunk(player.level(), pos)) {
+        if (SpaceUtil.isSablePlotChunk(player.level(), pos)) {
             SubLevel subLevel = null;
             if (player.getServer() != null) {
-                subLevel = ShipyardManager.getSubLevelForPlot(player.getServer(), pos);
+                subLevel = Sable.HELPER.getContaining(player.level(), pos);
                 if (subLevel == null) {
-                    subLevel = ShipyardManager.getShipForChunk(pos.getX() >> 4, pos.getZ() >> 4);
-                }
-                if (subLevel == null) {
-                    subLevel = Sable.HELPER.getContaining(player.level(), pos);
+                    subLevel = PlotLifecycleHelper.resolveSubLevel(player.getServer(), pos);
                 }
             } else if (player.level().isClientSide()) {
                 SubLevelContainer container = SubLevelContainer.getContainer(player.level());

@@ -2,59 +2,36 @@ package com.ad_astranautics.core.mixin.sable;
 
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.gravity.GravityFieldManager;
-import com.ad_astranautics.core.sable.shipyard.ShipyardContext;
+import com.ad_astranautics.core.util.PhysicsStaffTracker;
+import com.ad_astranautics.core.util.SafeLog;
+import com.ad_astranautics.core.util.ShipAerodynamics;
 import com.ad_astranautics.core.util.SpaceUtil;
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.ryanhcode.sable.SableConfig;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.companion.math.BoundingBox3dc;
+import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
 import net.neoforged.neoforge.common.ModConfigSpec;
+import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import com.ad_astranautics.core.diagnostics.SpaceDiagnostics;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
-import com.ad_astranautics.core.util.PhysicsStaffTracker;
-import com.ad_astranautics.core.util.SafeLog;
-import com.ad_astranautics.core.util.ShipAerodynamics;
-import dev.ryanhcode.sable.api.physics.mass.MassTracker;
-import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
-import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
-import dev.ryanhcode.sable.util.LevelAccelerator;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.BlockGetter;
-import org.joml.Vector3d;
 
 @Mixin(ServerSubLevel.class)
 public abstract class ServerSubLevelPhysicsMixin {
 
-    @WrapMethod(method = "prePhysicsTick", remap = false)
-    private void ad_astranautics$withShipTickContext(
-            SubLevelPhysicsSystem physicsSystem,
-            RigidBodyHandle handle,
-            double timeStep,
-            Operation<Void> original
-    ) {
-        ShipyardContext.withShipTick((ServerSubLevel) (Object) this, true, () -> original.call(physicsSystem, handle, timeStep));
-    }
-
     @Inject(method = "applyQueuedForces", at = @At("HEAD"), remap = false)
-    private void ad_astranautics$applyCustomGravity(SubLevelPhysicsSystem physicsSystem, RigidBodyHandle handle, double timeStep, CallbackInfo ci) {
+    private void ad_astranautics$applyCustomForces(SubLevelPhysicsSystem physicsSystem, RigidBodyHandle handle, double timeStep, CallbackInfo ci) {
         ServerSubLevel subLevel = (ServerSubLevel) (Object) this;
         if (PhysicsStaffTracker.isSubLevelBeingDragged(subLevel.getUniqueId())) {
             try {
                 physicsSystem.getPipeline().wakeUp(subLevel);
                 subLevel.setLastNetworkedStopped(false);
-                if (SpaceDiagnostics.ENABLED) {
-                    SpaceDiagnostics.recordMotionIntent(
-                            subLevel.getUniqueId(), "PhysicsStaffTracker/ServerSubLevelPhysics", 1.0, 1.0);
-                }
             } catch (RuntimeException e) {
                 SafeLog.caught("ServerSubLevelPhysicsMixin.wakeDragged", e);
             }
@@ -186,30 +163,5 @@ public abstract class ServerSubLevelPhysicsMixin {
             }
         }
         original.call(instance);
-    }
-
-    // берем блоки для расчета массы из верфи, в игровом мире на этих координатах пусто
-    @WrapOperation(
-            method = "buildMassTracker",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Ldev/ryanhcode/sable/api/physics/mass/MassTracker;build(Lnet/minecraft/world/level/BlockGetter;Ldev/ryanhcode/sable/companion/math/BoundingBox3ic;)Ldev/ryanhcode/sable/api/physics/mass/MassTracker;"
-            ),
-            remap = false
-    )
-    private MassTracker ad_astranautics$buildMassTrackerFromShipyard(
-            BlockGetter blockGetter,
-            BoundingBox3ic bounds,
-            Operation<MassTracker> original
-    ) {
-        ServerSubLevel subLevel = (ServerSubLevel) (Object) this;
-        if (subLevel.getLevel() != null && subLevel.getLevel().getServer() != null
-                && ShipyardManager.hasShipyardChunk(subLevel.getPlot())) {
-            ServerLevel shipyard = ShipyardManager.getShipyardLevel(subLevel.getLevel().getServer());
-            if (shipyard != null) {
-                return original.call(new LevelAccelerator(shipyard), bounds);
-            }
-        }
-        return original.call(blockGetter, bounds);
     }
 }

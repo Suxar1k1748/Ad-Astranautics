@@ -1,11 +1,13 @@
 package com.ad_astranautics.fixes.entityculling;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardConstants;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
+import com.ad_astranautics.core.util.SafeLog;
 import com.mojang.logging.LogUtils;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.ClientSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3d;
+import dev.ryanhcode.sable.companion.math.BoundingBox3dc;
 import dev.ryanhcode.sable.companion.math.JOMLConversion;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
@@ -17,6 +19,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Position;
 import net.minecraft.core.Vec3i;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
@@ -31,9 +34,6 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import com.ad_astranautics.core.util.SafeLog;
-import dev.ryanhcode.sable.companion.math.BoundingBox3dc;
-import net.minecraft.world.entity.decoration.HangingEntity;
 
 public final class EntityCullingCompatHelper {
 
@@ -86,7 +86,7 @@ public final class EntityCullingCompatHelper {
 
     public static AABB projectSetupAABB(BlockPos pos, AABB localAabb) {
         if (pos == null || localAabb == null || !isFiniteBounded(localAabb)) return localAabb;
-        if (!ShipyardConstants.isPlotGridBlock(pos.getX(), pos.getZ())) return localAabb;
+        if (!PlotGridConstants.isPlotGridBlock(pos.getX(), pos.getZ())) return localAabb;
 
         ClientSubLevel subLevel = Sable.HELPER.getContainingClient((Vec3i) pos);
         if (subLevel == null) return localAabb;
@@ -172,7 +172,6 @@ public final class EntityCullingCompatHelper {
                         new Vector3d(plotPos.getX() + 0.5, plotPos.getY() + 0.5, plotPos.getZ() + 0.5)
                 );
                 if (worldCenter.distanceSquared(cam.x, cam.y, cam.z) > BLOCK_ENTITY_CULL_RANGE_SQ) {
-
                     setCulled.invoke(be, false);
                     continue;
                 }
@@ -195,7 +194,7 @@ public final class EntityCullingCompatHelper {
         ClientSubLevel sub = Sable.HELPER.getContainingClient(entity);
         if (sub != null) return sub;
         Vec3 pos = entity.position();
-        if (ShipyardConstants.isPlotGridBlock((int) Math.floor(pos.x), (int) Math.floor(pos.z))) {
+        if (PlotGridConstants.isPlotGridBlock((int) Math.floor(pos.x), (int) Math.floor(pos.z))) {
             return Sable.HELPER.getContainingClient((Position) pos);
         }
         return null;

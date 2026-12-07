@@ -1,5 +1,6 @@
 package com.ad_astranautics.core.mixin.client;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
@@ -10,18 +11,16 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Position;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaterniondc;
+import org.joml.Quaternionf;
 import org.joml.Vector3dc;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
-import com.ad_astranautics.core.client.ClientSpaceDiagnostics;
-import com.mojang.blaze3d.vertex.PoseStack;
-import org.joml.Quaterniondc;
-import org.joml.Quaternionf;
 
 @Mixin(value = SublevelRenderOffsetHelper.class, remap = false)
 public class SublevelRenderOffsetHelperMixin {
 
-    // вычитаем камеру сразу в double до float-матриц, иначе дальще 500к блоков контуры съезжают на 1-2 блока
+    // вычитаем камеру сразу в double до float-матриц, иначе дальше 500к блоков контуры съезжают на 1-2 блока
     @Overwrite
     public static void posePlotToProjected(SubLevel subLevel, PoseStack ps) {
         if (subLevel instanceof ClientSubLevel csl) {
@@ -29,7 +28,6 @@ public class SublevelRenderOffsetHelperMixin {
             Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
             Pose3dc pose = csl.renderPose(pt);
             if (pose == null) return;
-            ClientSpaceDiagnostics.recordProjectedRenderPose(csl.getUniqueId(), pose);
             Vector3dc pos = pose.position();
             Vector3dc scale = pose.scale();
             Quaterniondc orientation = pose.orientation();

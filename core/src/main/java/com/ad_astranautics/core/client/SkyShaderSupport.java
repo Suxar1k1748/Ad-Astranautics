@@ -15,9 +15,6 @@ import org.lwjgl.opengl.GL11;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/**
- * Package-private OpenGL/shader helpers shared across the custom sky renderers.
- */
 final class SkyShaderSupport {
 
     private SkyShaderSupport() {}

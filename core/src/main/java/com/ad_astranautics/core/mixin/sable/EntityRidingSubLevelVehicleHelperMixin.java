@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// сиденья уже в мировых кординатах, если прогнать через матрицу Sable кординаты улетят в NaN и снесет плот
+// сиденья уже в мировых координатах, если прогнать через матрицу Sable координаты улетят в NaN и снесет плот
 @Mixin(value = EntityRidingSubLevelVehicleHelper.class, remap = false)
 public abstract class EntityRidingSubLevelVehicleHelperMixin {
 

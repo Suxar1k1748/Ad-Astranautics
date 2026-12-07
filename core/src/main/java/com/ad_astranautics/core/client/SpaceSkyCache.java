@@ -144,6 +144,24 @@ public final class SpaceSkyCache {
     private SpaceSkyCache() {
     }
 
+    public static int getCachedAtlasCount() {
+        return PLANET_ATLASES.size();
+    }
+
+    public static int getCachedCloudAtlasCount() {
+        int count = 0;
+        for (PlanetAtlas atlas : PLANET_ATLASES.values()) {
+            if (atlas != null && atlas.hasCloudsReady()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public static boolean isNebulaInitialized() {
+        return nebulaInitialized;
+    }
+
     public static boolean isIrisShaderPackActive() {
         if (!irisChecked) {
             irisChecked = true;
@@ -515,7 +533,7 @@ public final class SpaceSkyCache {
                         up.x, up.y, up.z
                 );
 
-                // запекаем квад чуть щире halfExtent, иначе на углах граней остаются щели в крайних текселях
+                // запекаем квад чуть шире halfExtent, иначе на углах граней остаются щели в крайних текселях
                 float bakeSpan = halfExtent + 0.08f;
                 nebulaBakeQuads[f] = buildStaticBuffer(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION, bb -> {
                     addPos(bb, fwd, right, up, -bakeSpan, -bakeSpan);

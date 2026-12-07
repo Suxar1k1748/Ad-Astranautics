@@ -5,23 +5,41 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerPlayerConnection;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.bridge.TrackedEntityBridge;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
+import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
-import net.minecraft.world.level.ChunkPos;
+
+import java.util.Set;
 
 @Mixin(targets = "net.minecraft.server.level.ChunkMap$TrackedEntity")
-public abstract class ChunkMapTrackedEntityMixin {
+public abstract class ChunkMapTrackedEntityMixin implements TrackedEntityBridge {
 
     private static final int SPACE_ENTITY_VIEW_DISTANCE_CHUNKS = 32;
 
     @Shadow @Final Entity entity;
+    @Shadow @Final private Set<ServerPlayerConnection> seenBy;
 
-    // расщиряем видимость сущностей в космосе до 32 чанков, хотя рельеф зажат до 2
+    @Shadow public abstract void updatePlayer(ServerPlayer player);
+
+    @Override
+    public boolean ad_astranautics$ensureTrackedAndCheck(ServerPlayer player) {
+        if (player == null || player.connection == null) {
+            return false;
+        }
+        if (!this.seenBy.contains(player.connection)) {
+            this.updatePlayer(player);
+        }
+        return this.seenBy.contains(player.connection);
+    }
+
+    // расширяем видимость сущностей в космосе до 32 чанков, хотя рельеф зажат до 2
     @WrapOperation(
             method = "updatePlayer(Lnet/minecraft/server/level/ServerPlayer;)V",
             at = @At(
@@ -59,15 +77,10 @@ public abstract class ChunkMapTrackedEntityMixin {
         if (original.call(chunkMap, player, chunkX, chunkZ)) {
             return true;
         }
-        if (player != null && ShipyardManager.isShipyardPlotOrCoordinates(chunkX, chunkZ)) {
-            ServerSubLevel ship = ShipyardManager.getShipForChunk(chunkX, chunkZ);
-            if (ship == null && player.server != null) {
-                ship = ShipyardManager.getSubLevelForPlot(
-                        player.server,
-                        new ChunkPos(chunkX, chunkZ).getWorldPosition()
-                );
-            }
-            if (ship != null && !ship.isRemoved() && ship.getLevel() == player.serverLevel()) {
+        if (player != null && PlotGridConstants.isPlotGridChunk(chunkX, chunkZ)) {
+            ServerSubLevelContainer container = ServerSubLevelContainer.getContainer(player.serverLevel());
+            var plot = container != null ? container.getPlot(chunkX, chunkZ) : null;
+            if (plot != null && plot.getSubLevel() instanceof ServerSubLevel ship && !ship.isRemoved()) {
                 var tracking = ship.getTrackingPlayers();
                 return tracking.contains(player.getUUID()) || tracking.contains(player.getGameProfile().getId());
             }

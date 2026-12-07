@@ -14,11 +14,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.function.BooleanSupplier;
 import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import com.ad_astranautics.core.util.SpaceUtil;
-import dev.ryanhcode.sable.Sable;
+import com.ad_astranautics.core.world.SpaceDistanceManagerDuck;
+import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
-import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import net.minecraft.server.level.ChunkHolder;
@@ -39,6 +39,13 @@ public abstract class ChunkMapMixin {
     @Shadow
     @Final
     private Long2ObjectLinkedOpenHashMap<ChunkHolder> pendingUnloads;
+
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void ad_astranautics$initSpaceDistanceManager(CallbackInfo ci) {
+        if (((ChunkMap) (Object) this).getDistanceManager() instanceof SpaceDistanceManagerDuck duck) {
+            duck.ad_astranautics$markSpaceIfNeeded(this.level);
+        }
+    }
 
 
     // в космосе сливаем всю очередь выгрузки за тик, иначе на скорости она раздувается до тысяч чанков
@@ -159,21 +166,16 @@ public abstract class ChunkMapMixin {
         if (player == null) {
             return;
         }
-        if (ShipyardManager.isShipyardPlotOrCoordinates(x, z)) {
-            SubLevel resolved = ShipyardManager.resolveAnySubLevel(this.level, new ChunkPos(x, z).getWorldPosition());
-            if (resolved instanceof ServerSubLevel ship && !ship.isRemoved()) {
+        if (PlotGridConstants.isPlotGridChunk(x, z)) {
+            ServerSubLevelContainer container = ServerSubLevelContainer.getContainer(this.level);
+            var plot = container != null ? container.getPlot(x, z) : null;
+            if (plot != null && plot.getSubLevel() instanceof ServerSubLevel ship && !ship.isRemoved()) {
                 var tracking = ship.getTrackingPlayers();
                 cir.setReturnValue(tracking.contains(player.getUUID()) || tracking.contains(player.getGameProfile().getId()));
                 return;
             }
         }
-        if (ShipyardManager.isShipyardLevel(this.level)) {
-            ServerSubLevel ship = ShipyardManager.getShipForChunk(x, z);
-            if (ship != null && !ship.isRemoved()) {
-                var tracking = ship.getTrackingPlayers();
-                cir.setReturnValue(tracking.contains(player.getUUID()) || tracking.contains(player.getGameProfile().getId()));
-            }
-        } else if (SpaceUtil.isSpaceLevel(this.level)) {
+        if (SpaceUtil.isSpaceLevel(this.level)) {
             if (player.serverLevel() != this.level) {
                 cir.setReturnValue(false);
                 return;
@@ -194,14 +196,17 @@ public abstract class ChunkMapMixin {
                 }
             }
             // чанки вокруг видимых игроку кораблей в космосе
-            for (ServerSubLevel ssl : ShipyardManager.getRegisteredShips()) {
-                if (ssl != null && !ssl.isRemoved() && ssl.getLevel() == this.level) {
-                    if (ssl.getTrackingPlayers().contains(player.getUUID())) {
-                        int sx = Mth.floor(ssl.logicalPose().position().x()) >> 4;
-                        int sz = Mth.floor(ssl.logicalPose().position().z()) >> 4;
-                        if (Math.abs(x - sx) <= maxRange && Math.abs(z - sz) <= maxRange) {
-                            cir.setReturnValue(true);
-                            return;
+            ServerSubLevelContainer spaceContainer = ServerSubLevelContainer.getContainer(this.level);
+            if (spaceContainer != null) {
+                for (ServerSubLevel ssl : spaceContainer.getAllSubLevels()) {
+                    if (ssl != null && !ssl.isRemoved()) {
+                        if (ssl.getTrackingPlayers().contains(player.getUUID())) {
+                            int sx = Mth.floor(ssl.logicalPose().position().x()) >> 4;
+                            int sz = Mth.floor(ssl.logicalPose().position().z()) >> 4;
+                            if (Math.abs(x - sx) <= maxRange && Math.abs(z - sz) <= maxRange) {
+                                cir.setReturnValue(true);
+                                return;
+                            }
                         }
                     }
                 }

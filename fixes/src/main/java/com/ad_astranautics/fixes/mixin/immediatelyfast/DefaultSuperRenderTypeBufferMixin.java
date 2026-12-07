@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "net.createmod.catnip.render.DefaultSuperRenderTypeBuffer", remap = false)
 public abstract class DefaultSuperRenderTypeBufferMixin {
 
-    @Inject(method = "draw()V", at = @At("HEAD"))
+    @Inject(method = "draw()V", at = @At("HEAD"), require = 0)
     private void ad_astranautics$flushOutlineSolidBeforeFallback(CallbackInfo ci) {
         ImmediatelyFastCompatHelper.flushOutlineSolidBeforeFallback(this);
     }

@@ -1,6 +1,5 @@
 package com.ad_astranautics.core.server;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -36,7 +35,6 @@ public final class ShipMobDragHandler {
     @SubscribeEvent
     public static void onLevelTick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
-        if (ShipyardManager.isShipyardLevel(level)) return;
 
         ServerSubLevelContainer container = ServerSubLevelContainer.getContainer(level);
         if (container == null) return;

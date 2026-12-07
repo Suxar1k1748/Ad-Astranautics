@@ -1,6 +1,6 @@
 package com.ad_astranautics.core.util;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardConstants;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
@@ -41,7 +41,7 @@ public final class ShipPoseUtil {
             double dx = rotPoint.x - targetX;
             double dy = rotPoint.y - targetY;
             double dz = rotPoint.z - targetZ;
-            if (rotPoint.lengthSquared() < ShipyardConstants.MIN_ROTATION_POINT_LEN_SQ || (dx * dx + dy * dy + dz * dz) > ShipyardConstants.MAX_ROTATION_POINT_OFFSET_SQ) {
+            if (rotPoint.lengthSquared() < PlotGridConstants.MIN_ROTATION_POINT_LEN_SQ || (dx * dx + dy * dy + dz * dz) > PlotGridConstants.MAX_ROTATION_POINT_OFFSET_SQ) {
                 rotPoint.set(targetX, targetY, targetZ);
             }
         }
@@ -50,7 +50,7 @@ public final class ShipPoseUtil {
             double dx = lp.rotationPoint().x - targetX;
             double dy = lp.rotationPoint().y - targetY;
             double dz = lp.rotationPoint().z - targetZ;
-            if (lp.rotationPoint().lengthSquared() < ShipyardConstants.MIN_ROTATION_POINT_LEN_SQ || (dx * dx + dy * dy + dz * dz) > ShipyardConstants.MAX_ROTATION_POINT_OFFSET_SQ) {
+            if (lp.rotationPoint().lengthSquared() < PlotGridConstants.MIN_ROTATION_POINT_LEN_SQ || (dx * dx + dy * dy + dz * dz) > PlotGridConstants.MAX_ROTATION_POINT_OFFSET_SQ) {
                 lp.rotationPoint().set(targetX, targetY, targetZ);
             }
         }

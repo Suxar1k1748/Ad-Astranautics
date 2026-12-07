@@ -3,7 +3,6 @@ package com.ad_astranautics.core.client;
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.orbit.OrbitManager;
 import com.ad_astranautics.core.orbit.PlanetFrame;
-import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -13,9 +12,6 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
-import dev.ryanhcode.sable.Sable;
-import dev.ryanhcode.sable.sublevel.ClientSubLevel;
-import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -33,7 +29,6 @@ import org.joml.Quaterniondc;
 import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 import org.joml.Vector3d;
-import org.joml.Vector3dc;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.lwjgl.opengl.GL11;
@@ -365,22 +360,6 @@ public class SpaceSkyRenderer {
         Entity vehicle = camera.getEntity();
         Vec3 motion = vehicle != null ? vehicle.getDeltaMovement() : Vec3.ZERO;
 
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) {
-            SubLevel trackedShip = Sable.HELPER.getTrackingSubLevel(mc.player);
-            if (trackedShip == null && mc.player.getRootVehicle() instanceof ShipSeatExtension seatExt) {
-                trackedShip = seatExt.ad_astranautics$getSubLevel();
-            }
-            if (trackedShip instanceof ClientSubLevel clientShip) {
-                Vector3dc curP = clientShip.logicalPose().position();
-                Vector3dc lastP = clientShip.lastPose().position();
-                Vec3 shipMotion = new Vec3(curP.x() - lastP.x(), curP.y() - lastP.y(), curP.z() - lastP.z());
-                if (shipMotion.lengthSqr() > motion.lengthSqr()) {
-                    motion = shipMotion;
-                }
-            }
-        }
-
         float targetRealSpeed = (float) (motion.length() * 20.0);
         long currentTime = System.currentTimeMillis();
         float rawDt = (currentTime - lastRenderTime) / 1000.0f;
@@ -647,6 +626,20 @@ public class SpaceSkyRenderer {
         );
     }
 
+    private static final Vector3d ECLIPSE_DIR = new Vector3d();
+    private static final Vector3d ECLIPSE_REF = new Vector3d();
+    private static final Vector3d ECLIPSE_U_AXIS = new Vector3d();
+    private static final Vector3d ECLIPSE_V_AXIS = new Vector3d();
+    private static final Vector3d ECLIPSE_LOCAL_CAM = new Vector3d();
+    private static final Vector3d ECLIPSE_LOCAL_DIR = new Vector3d();
+    private static final Quaterniond ECLIPSE_INV_ORIENT = new Quaterniond();
+    private static final Vector3d[] ECLIPSE_SAMPLE_DIRS = {
+            new Vector3d(), new Vector3d(), new Vector3d(), new Vector3d(), new Vector3d()
+    };
+    private static final boolean[] ECLIPSE_BLOCKED = new boolean[5];
+    private static final double[] ECLIPSE_OFFSETS_U = { 0.0, 1.0, -1.0, 0.0, 0.0 };
+    private static final double[] ECLIPSE_OFFSETS_V = { 0.0, 0.0, 0.0, 1.0, -1.0 };
+
     // затмение солнца планетами по 5 лучам к краям и центру диска
     private static float computePlanetEclipseOcclusion(String sunName, double cx, double cy, double cz) {
         OrbitManager.Planet sun = OrbitManager.getPlanet(sunName);
@@ -658,23 +651,21 @@ public class SpaceSkyRenderer {
         double dSun = Math.sqrt(sx * sx + sy * sy + sz * sz);
         if (dSun < 1.0) return 1.0f;
 
-        Vector3d dir = new Vector3d(sx / dSun, sy / dSun, sz / dSun);
+        Vector3d dir = ECLIPSE_DIR.set(sx / dSun, sy / dSun, sz / dSun);
         double angR = Math.min(0.18, Math.atan2(sun.collisionRadius * 0.9, dSun));
 
-        Vector3d ref = Math.abs(dir.y) > 0.9 ? new Vector3d(1, 0, 0) : new Vector3d(0, 1, 0);
-        Vector3d uAxis = ref.cross(dir, new Vector3d()).normalize();
-        Vector3d vAxis = dir.cross(uAxis, new Vector3d()).normalize();
+        Vector3d ref = Math.abs(dir.y) > 0.9 ? ECLIPSE_REF.set(1, 0, 0) : ECLIPSE_REF.set(0, 1, 0);
+        Vector3d uAxis = ref.cross(dir, ECLIPSE_U_AXIS).normalize();
+        Vector3d vAxis = dir.cross(uAxis, ECLIPSE_V_AXIS).normalize();
 
-        double[] offsetsU = { 0.0, angR, -angR, 0.0, 0.0 };
-        double[] offsetsV = { 0.0, 0.0, 0.0, angR, -angR };
-        Vector3d[] sampleDirs = new Vector3d[5];
         for (int i = 0; i < 5; i++) {
-            sampleDirs[i] = new Vector3d(dir).fma(offsetsU[i], uAxis).fma(offsetsV[i], vAxis).normalize();
+            ECLIPSE_SAMPLE_DIRS[i].set(dir)
+                    .fma(ECLIPSE_OFFSETS_U[i] * angR, uAxis)
+                    .fma(ECLIPSE_OFFSETS_V[i] * angR, vAxis)
+                    .normalize();
+            ECLIPSE_BLOCKED[i] = false;
         }
-        boolean[] blocked = new boolean[5];
         int blockedCount = 0;
-        Vector3d localCam = new Vector3d();
-        Vector3d localDir = new Vector3d();
 
         for (OrbitManager.Planet other : OrbitManager.getPlanets()) {
             if (other.isStar || other.collisionRadius <= 0.0) continue;
@@ -690,13 +681,13 @@ public class SpaceSkyRenderer {
             double bound = other.collisionRadius * 1.9 + dSun * angR;
             if (perpSq > bound * bound) continue;
 
-            Quaterniond invOrient = PlanetFrame.renderPlanetOrientation(other).invert(new Quaterniond());
-            invOrient.transform(localCam.set(-ox, -oy, -oz));
+            Quaterniond invOrient = PlanetFrame.renderPlanetOrientation(other).invert(ECLIPSE_INV_ORIENT);
+            invOrient.transform(ECLIPSE_LOCAL_CAM.set(-ox, -oy, -oz));
             for (int i = 0; i < 5; i++) {
-                if (blocked[i]) continue;
-                invOrient.transform(localDir.set(sampleDirs[i]));
-                if (rayIntersectsCube(localCam, localDir, other.collisionRadius, dSun)) {
-                    blocked[i] = true;
+                if (ECLIPSE_BLOCKED[i]) continue;
+                invOrient.transform(ECLIPSE_LOCAL_DIR.set(ECLIPSE_SAMPLE_DIRS[i]));
+                if (rayIntersectsCube(ECLIPSE_LOCAL_CAM, ECLIPSE_LOCAL_DIR, other.collisionRadius, dSun)) {
+                    ECLIPSE_BLOCKED[i] = true;
                     blockedCount++;
                     if (blockedCount == 5) return 0.0f;
                 }

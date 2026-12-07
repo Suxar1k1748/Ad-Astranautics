@@ -1,19 +1,19 @@
 package com.ad_astranautics.core.sable.teleport;
 
-import com.ad_astranautics.core.diagnostics.SpaceDiagnostics;
 import com.ad_astranautics.core.mixin.world.BlockAttachedEntityAccessor;
 import com.ad_astranautics.core.physics.SpacePhysicsManager;
 import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
-import com.ad_astranautics.core.sable.shipyard.PlotLightingHelper;
-import com.ad_astranautics.core.sable.shipyard.ShipyardLifecycleHelper;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
-import com.ad_astranautics.core.sable.shipyard.SpaceShipSavedData;
-import com.ad_astranautics.core.sable.shipyard.SpaceSubLevelTickets;
+import com.ad_astranautics.core.sable.plot.DirectPlotMigrator;
+import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
+import com.ad_astranautics.core.sable.plot.PlotLightingHelper;
+import com.ad_astranautics.core.sable.plot.SpaceShipSavedData;
+import com.ad_astranautics.core.sable.plot.SpaceSubLevelTickets;
 import com.ad_astranautics.core.server.MovementWarden;
 import com.ad_astranautics.core.server.PlanetApproach;
 import com.ad_astranautics.core.server.PlayerTeleportHandler;
 import com.ad_astranautics.core.server.ShipMobDragHandler;
 import com.ad_astranautics.core.server.ShipTeleportHandler;
+import com.ad_astranautics.core.util.PhysicsStaffTracker;
 import com.ad_astranautics.core.util.SpaceUtil;
 import com.simibubi.create.content.contraptions.actors.seat.SeatEntity;
 import dev.ryanhcode.sable.Sable;
@@ -32,9 +32,6 @@ import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
-import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
-import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
@@ -47,17 +44,19 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.bundle.PacketAndPayloadAcceptor;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
 import org.joml.Vector3d;
-import org.joml.Vector3dc;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -65,7 +64,10 @@ import java.util.UUID;
 
 public final class ShipDimensionTeleporter {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger("AdAstranautics/MemDiag");
+
     private record SeatedPassenger(Entity passenger, BlockPos plotPos, Vec3 worldSeatPos, ServerSubLevel subLevel) {}
+    private record PendingMount(ServerPlayer player, SeatEntity seat, Vec3 worldSeatPos, @Nullable UUID shipUuid) {}
     private record RetainedPlotEntity(Entity entity, ServerSubLevel subLevel, Vec3 plotPos, @Nullable BlockPos attachedPos) {}
 
     private static final class MigrationState {
@@ -73,10 +75,12 @@ public final class ShipDimensionTeleporter {
         final Map<UUID, Vector3d> angVelocities = new HashMap<>();
         final Map<UUID, Pose3d> oldPoses = new HashMap<>();
         final List<SeatedPassenger> seatedPassengers = new ArrayList<>();
+        final List<PendingMount> pendingMounts = new ArrayList<>();
         final List<RetainedPlotEntity> retainedPlotEntities = new ArrayList<>();
         final List<Entity> standingEntities = new ArrayList<>();
         final Map<UUID, ServerSubLevel> standingEntityShip = new HashMap<>();
         final Set<UUID> handledEntities = new HashSet<>();
+        final Map<ServerSubLevel, ServerSubLevel> migratedShips = new LinkedHashMap<>();
     }
 
     private ShipDimensionTeleporter() {}
@@ -211,27 +215,28 @@ public final class ShipDimensionTeleporter {
         MigrationState state = new MigrationState();
         collectMigrationEntities(compoundSubLevels, sourceLevel, sourcePhysics, center, targetPosition, rot, isDestSpace, state);
         transferSubLevels(compoundSubLevels, sourceContainer, destinationContainer, sourceLevel, destLevel, center, targetPosition, rot, isDestSpace, state);
-        resubmitMovedShipsPhysics(compoundSubLevels, destLevel, destPhysics, isDestSpace, state);
-        restoreSeatedPassengers(destLevel, isDestSpace, state.seatedPassengers);
+        resubmitMovedShipsPhysics(state.migratedShips.values(), destLevel, destPhysics, isDestSpace, state);
+        restoreSeatedPassengers(destLevel, isDestSpace, state);
         restoreStandingEntities(destLevel, center, targetPosition, rot, isDestSpace, state);
-        restoreRetainedPlotEntities(destLevel, state.retainedPlotEntities);
+        restoreRetainedPlotEntities(destLevel, state);
 
-        // вычищаем игроков целевого мира из trackingPlayers, чтобы на следующем тике им ушел полный пакет корабля
-        for (ServerSubLevel ssl : compoundSubLevels) {
+        for (ServerSubLevel destSsl : state.migratedShips.values()) {
             for (ServerPlayer player : destLevel.players()) {
-                ssl.getTrackingPlayers().remove(player.getGameProfile().getId());
+                destSsl.getTrackingPlayers().remove(player.getGameProfile().getId());
             }
-            if (SpaceDiagnostics.isEnabled()) {
-                SpaceDiagnostics.logTeleport(
-                        "MIGRATION_COMPLETE",
-                        ssl.getUniqueId(),
-                        sourceLevel.dimension().location(),
-                        destLevel.dimension().location(),
-                        ssl.logicalPose().position(),
-                        "Ship successfully registered in destLevel, ready for SubLevelTrackingSystem sync"
-                );
-            }
+            PlotLifecycleHelper.syncNewSubLevelImmediately(destLevel, destSsl, Collections.emptyList(), null);
         }
+        mountSeatedPassengers(destLevel, state);
+
+        LOGGER.info(
+                "[AdAstranautics/MemDiag] [ShipWarp] {} -> {} | ships={}, seated={}, standing={}, retained={}",
+                sourceLevel.dimension().location(),
+                destLevel.dimension().location(),
+                state.migratedShips.size(),
+                state.seatedPassengers.size(),
+                state.standingEntities.size(),
+                state.retainedPlotEntities.size()
+        );
     }
 
     private static void collectMigrationEntities(
@@ -385,76 +390,70 @@ public final class ShipDimensionTeleporter {
             boolean isDestSpace,
             MigrationState state
     ) {
-        for (ServerSubLevel ssl : compoundSubLevels) {
-            if (sourceContainer.getHoldingChunkMap() != null) {
-                sourceContainer.getHoldingChunkMap().queueDeletion(ssl);
-            }
-            if (destinationContainer.getHoldingChunkMap() != null) {
-                destinationContainer.getHoldingChunkMap().queueDeletion(ssl);
-            }
-
-            Vector3d relativeOffset = new Vector3d(ssl.logicalPose().position()).sub(center);
+        for (ServerSubLevel srcSub : compoundSubLevels) {
+            Vector3d relativeOffset = new Vector3d(srcSub.logicalPose().position()).sub(center);
             if (rot != null) {
                 rot.transform(relativeOffset);
             }
             Vector3d newPos = new Vector3d(targetPosition).add(relativeOffset);
-            ssl.logicalPose().position().set(newPos);
+            Quaterniond newRot = new Quaterniond(srcSub.logicalPose().orientation());
             if (rot != null) {
-                ssl.logicalPose().orientation().premul(rot).normalize();
+                newRot.premul(rot).normalize();
             }
 
-            // точку вращения ставим строго до updateLastPose
-            ServerLevelPlot plot = ssl.getPlot();
-            if (ssl.logicalPose().rotationPoint().lengthSquared() < 1.0) {
-                if (ssl.getMassTracker() != null && ssl.getMassTracker().getCenterOfMass() != null) {
-                    ssl.logicalPose().rotationPoint().set(ssl.getMassTracker().getCenterOfMass());
-                } else if (plot != null && plot.getCenterBlock() != null) {
-                    BlockPos cb = plot.getCenterBlock();
-                    ssl.logicalPose().rotationPoint().set(cb.getX() + 0.5, cb.getY() + 0.5, cb.getZ() + 0.5);
+            Vector3d rotPoint = new Vector3d(srcSub.logicalPose().rotationPoint());
+            if (rotPoint.lengthSquared() < 1.0) {
+                if (srcSub.getMassTracker() != null && srcSub.getMassTracker().getCenterOfMass() != null) {
+                    rotPoint.set(srcSub.getMassTracker().getCenterOfMass());
+                } else if (srcSub.getPlot() != null && srcSub.getPlot().getCenterBlock() != null) {
+                    BlockPos cb = srcSub.getPlot().getCenterBlock();
+                    rotPoint.set(cb.getX() + 0.5, cb.getY() + 0.5, cb.getZ() + 0.5);
                 }
             }
 
-            // выравниваем lastPose с текущей позой чтобы клиент не интерполировал скачок через полмира
-            ssl.updateLastPose();
-            if (ssl.lastPose() instanceof Pose3d p3d) {
-                p3d.set((Pose3dc) ssl.logicalPose());
-            }
-            ssl.lastNetworkedPose().set((Pose3dc) ssl.logicalPose());
-            ssl.setLastNetworkedStopped(false);
+            Pose3d newPose = new Pose3d(
+                    newPos,
+                    newRot,
+                    rotPoint,
+                    new Vector3d(srcSub.logicalPose().scale())
+            );
 
-            ShipyardLifecycleHelper.transferSubLevelToContainer(destLevel, sourceContainer, destinationContainer, ssl, false);
-            ShipMobDragHandler.forgetShip(ssl.getUniqueId());
-            ShipyardManager.registerShip(ssl);
-            ShipyardManager.ensureShipChunksLoaded(destLevel.getServer(), ssl);
-            PlotLightingHelper.registerHoldersInChunkMap(destLevel, plot);
-            ShipTeleportHandler.recordTeleport(ssl.getUniqueId(), destLevel.getGameTime());
+            UUID shipId = srcSub.getUniqueId();
+            PhysicsStaffTracker.untrack(shipId);
+            ShipMobDragHandler.forgetShip(shipId);
+            PlanetApproach.forget(shipId);
 
-            // улетел из космоса на планету - чистим SpaceShipSavedData и тикет загрузки, чтобы при рестарте не вернуло
             if (SpaceUtil.isSpaceLevel(sourceLevel) && !isDestSpace) {
-                SpaceSubLevelTickets.clearPersistent(sourceLevel, ssl);
-                SpaceShipSavedData.get(sourceLevel).removeShip(ssl.getUniqueId());
+                SpaceSubLevelTickets.clearPersistent(sourceLevel, srcSub);
+                SpaceShipSavedData.get(sourceLevel).removeShip(shipId);
             }
+
+            ServerSubLevel destSub = DirectPlotMigrator.migrateSubLevel(srcSub, sourceContainer, destinationContainer, newPose);
+            state.migratedShips.put(srcSub, destSub);
+            ShipTeleportHandler.recordTeleport(destSub.getUniqueId(), destLevel.getGameTime());
+
             if (isDestSpace) {
+                SpaceSubLevelTickets.ensurePersistent(destLevel, destSub);
                 SpacePhysicsManager.getInstance().registerShip(
-                        ssl, state.linVelocities.get(ssl.getUniqueId()), state.angVelocities.get(ssl.getUniqueId()));
+                        destSub, state.linVelocities.get(shipId), state.angVelocities.get(shipId));
+                SpaceShipSavedData.get(destLevel).recordShip(destSub);
             }
         }
     }
 
     private static void resubmitMovedShipsPhysics(
-            Collection<ServerSubLevel> compoundSubLevels,
+            Collection<ServerSubLevel> movedSubLevels,
             ServerLevel destLevel,
             SubLevelPhysicsSystem destPhysics,
             boolean isDestSpace,
             MigrationState state
     ) {
-        // тикаем пайплайн до загрузки секций, чтобы сбросить старое состояние
         PhysicsPipeline destPipeline = destPhysics.getPipeline();
         if (!SubLevelPhysicsSystem.IN_PHYSICS_STEP) {
             destPipeline.tick();
         }
-        for (ServerSubLevel ssl : compoundSubLevels) {
-            ShipyardLifecycleHelper.submitPlotSections(ssl.getPlot(), destPipeline);
+        for (ServerSubLevel ssl : movedSubLevels) {
+            PlotLifecycleHelper.submitPlotSections(ssl.getPlot(), destPipeline);
             destPipeline.onStatsChanged(ssl);
             destPipeline.teleport(ssl, ssl.logicalPose().position(), ssl.logicalPose().orientation());
             destPipeline.wakeUp(ssl);
@@ -462,8 +461,12 @@ public final class ShipDimensionTeleporter {
             Vector3d av = state.angVelocities.get(ssl.getUniqueId());
             if (!isDestSpace) {
                 destPipeline.resetVelocity(ssl);
-                // режем скорость на входе в планету, иначе корабль прошьет рельеф насквозь
                 PlayerTeleportHandler.scheduleShipVelocity(ssl, PlanetApproach.limitArrival(destLevel, lv), av);
+            } else if (!state.seatedPassengers.isEmpty()) {
+                // удерживаем скорость корабля на пару тиков пока клиент поднимает ClientLevel и садится в кресло
+                destPipeline.resetVelocity(ssl);
+                SpacePhysicsManager.getInstance().setVelocities(ssl, new Vector3d(), new Vector3d());
+                PlayerTeleportHandler.scheduleShipVelocity(ssl, lv, av, 6);
             } else {
                 SpacePhysicsManager.getInstance().setVelocities(ssl, lv, av);
             }
@@ -472,18 +475,21 @@ public final class ShipDimensionTeleporter {
             if (ssl.lastPose() instanceof Pose3d p3d) {
                 p3d.set((Pose3dc) ssl.logicalPose());
             }
+            if (ssl.lastNetworkedPose() instanceof Pose3d np) {
+                np.set((Pose3dc) ssl.logicalPose());
+            }
         }
     }
 
     private static void restoreSeatedPassengers(
             ServerLevel destLevel,
             boolean isDestSpace,
-            List<SeatedPassenger> seatedPassengers
+            MigrationState state
     ) {
-        for (SeatedPassenger spInfo : seatedPassengers) {
+        for (SeatedPassenger spInfo : state.seatedPassengers) {
             Entity passenger = spInfo.passenger();
             BlockPos plotPos = spInfo.plotPos();
-            ServerSubLevel ssl = spInfo.subLevel();
+            ServerSubLevel ssl = state.migratedShips.getOrDefault(spInfo.subLevel(), spInfo.subLevel());
             Vec3 worldSeatPos = spInfo.worldSeatPos();
             if (plotPos != null && ssl != null) {
                 Vec3 precisePos = ssl.logicalPose().transformPosition(Vec3.atBottomCenterOf(plotPos));
@@ -503,38 +509,60 @@ public final class ShipDimensionTeleporter {
             ((ShipSeatExtension) newSeat).ad_astranautics$bindToSubLevel(ssl, plotPos);
             destLevel.addFreshEntity(newSeat);
 
+            Pose3d oldPose = spInfo.subLevel() != null ? state.oldPoses.get(spInfo.subLevel().getUniqueId()) : null;
+            float[] lookYawPitch = computeTransformedLook(passenger, oldPose, ssl != null ? ssl.logicalPose() : null);
+            float newYaw = lookYawPitch[0];
+            float newPitch = lookYawPitch[1];
+
             if (passenger instanceof ServerPlayer sp) {
                 if (sp instanceof EntityMovementExtension ext) {
                     ext.sable$setTrackingSubLevel(null);
                 }
                 PlayerTeleportHandler.cancelPendingRide(sp);
                 MovementWarden.resetForDimensionChange(sp);
-                sp.teleportTo(destLevel, worldSeatPos.x, worldSeatPos.y, worldSeatPos.z, Set.of(), sp.getYRot(), sp.getXRot());
+                sp.teleportTo(destLevel, worldSeatPos.x, worldSeatPos.y, worldSeatPos.z, Set.of(), newYaw, newPitch);
                 sp.setPos(worldSeatPos.x, worldSeatPos.y, worldSeatPos.z);
                 sp.xo = worldSeatPos.x;
                 sp.yo = worldSeatPos.y;
                 sp.zo = worldSeatPos.z;
+                sp.setYRot(newYaw);
+                sp.setYHeadRot(newYaw);
+                sp.yRotO = newYaw;
+                sp.yHeadRotO = newYaw;
+                sp.setXRot(newPitch);
+                sp.xRotO = newPitch;
                 sp.setDeltaMovement(Vec3.ZERO);
+                sp.fallDistance = 0.0f;
                 sp.getPersistentData().putLong("ad_astranautics.lastTeleportTime", destLevel.getGameTime());
 
-                var serverEntity = new ServerEntity(destLevel, newSeat, 0, false, sp.connection::send);
-                serverEntity.sendPairingData(sp, new PacketAndPayloadAcceptor<>(sp.connection::send));
-                var nonDefaults = newSeat.getEntityData().getNonDefaultValues();
-                if (nonDefaults != null && !nonDefaults.isEmpty()) {
-                    sp.connection.send(new ClientboundSetEntityDataPacket(newSeat.getId(), nonDefaults));
-                }
-
-                sp.startRiding(newSeat, true);
-                sp.connection.send(new ClientboundSetPassengersPacket(newSeat));
-                PlayerTeleportHandler.scheduleRide(sp, newSeat.getUUID(), worldSeatPos);
+                state.pendingMounts.add(new PendingMount(
+                        sp,
+                        newSeat,
+                        worldSeatPos,
+                        ssl != null ? ssl.getUniqueId() : null
+                ));
             } else if (passenger.isAlive()) {
                 DimensionTransition transition =
-                        new DimensionTransition(destLevel, worldSeatPos, Vec3.ZERO, passenger.getYRot(), passenger.getXRot(), DimensionTransition.DO_NOTHING);
+                        new DimensionTransition(destLevel, worldSeatPos, Vec3.ZERO, newYaw, newPitch, DimensionTransition.DO_NOTHING);
                 Entity migrated = passenger.changeDimension(transition);
                 if (migrated != null && !migrated.startRiding(newSeat, true)) {
                     PlayerTeleportHandler.scheduleEntityRide(migrated.getUUID(), newSeat.getUUID(), worldSeatPos, destLevel);
                 }
             }
+        }
+    }
+
+    private static void mountSeatedPassengers(ServerLevel destLevel, MigrationState state) {
+        for (PendingMount mount : state.pendingMounts) {
+            ServerPlayer sp = mount.player();
+            SeatEntity newSeat = mount.seat();
+            if (!sp.isAlive() || !newSeat.isAlive() || sp.level() != destLevel || newSeat.level() != destLevel) {
+                continue;
+            }
+            sp.startRiding(newSeat, true);
+            destLevel.getChunkSource().chunkMap.move(sp);
+            PlayerTeleportHandler.sendPassengersIfTracked(destLevel, sp, newSeat);
+            PlayerTeleportHandler.scheduleRide(sp, newSeat.getUUID(), mount.worldSeatPos(), mount.shipUuid());
         }
     }
 
@@ -553,8 +581,9 @@ public final class ShipDimensionTeleporter {
             }
             Vec3 destPos;
             Vec3 localPos = null;
-            ServerSubLevel trackedSsl = state.standingEntityShip.get(entity.getUUID());
-            Pose3d oldPose = trackedSsl != null ? state.oldPoses.get(trackedSsl.getUniqueId()) : null;
+            ServerSubLevel oldSsl = state.standingEntityShip.get(entity.getUUID());
+            ServerSubLevel trackedSsl = oldSsl != null ? state.migratedShips.getOrDefault(oldSsl, oldSsl) : null;
+            Pose3d oldPose = oldSsl != null ? state.oldPoses.get(oldSsl.getUniqueId()) : null;
             if (oldPose != null && trackedSsl != null) {
                 localPos = oldPose.transformPositionInverse(entityPos);
                 destPos = trackedSsl.logicalPose().transformPosition(localPos);
@@ -573,7 +602,6 @@ public final class ShipDimensionTeleporter {
             float newPitch = lookYawPitch[1];
 
             if (entity instanceof ServerPlayer sp) {
-                // сбрасываем trackingSubLevel до teleportTo, чтобы клиент получил мировые координаты вместо плотовых ~20.48M
                 if (sp instanceof EntityMovementExtension ext) {
                     ext.sable$setTrackingSubLevel(null);
                 }
@@ -619,9 +647,8 @@ public final class ShipDimensionTeleporter {
         }
     }
 
-    private static void restoreRetainedPlotEntities(ServerLevel destLevel, List<RetainedPlotEntity> retainedPlotEntities) {
-        // переносим приклеенные сущности вроде рамок и картин в их координатах плота
-        for (RetainedPlotEntity rp : retainedPlotEntities) {
+    private static void restoreRetainedPlotEntities(ServerLevel destLevel, MigrationState state) {
+        for (RetainedPlotEntity rp : state.retainedPlotEntities) {
             Entity entity = rp.entity();
             if (!entity.isAlive()) continue;
             PlotLightingHelper.ensureChunkEntityTicking(destLevel, new ChunkPos(BlockPos.containing(rp.plotPos())));

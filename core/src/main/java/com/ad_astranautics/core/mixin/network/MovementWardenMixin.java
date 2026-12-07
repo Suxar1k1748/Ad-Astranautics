@@ -9,8 +9,7 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import com.ad_astranautics.core.sable.shipyard.ShipyardConstants;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.mixinterface.entity.entity_sublevel_collision.EntityMovementExtension;
 
@@ -28,15 +27,19 @@ public abstract class MovementWardenMixin {
             double px = packet.getX(p.getX());
             double py = packet.getY(p.getY());
             double pz = packet.getZ(p.getZ());
+            if (p.isSpectator() && p instanceof EntityMovementExtension ext && ext.sable$getTrackingSubLevel() != null) {
+                ext.sable$setTrackingSubLevel(null);
+            }
             // если пакет пришёл с координатами пустого плота без корабля, сбрасываем трекинг и откатываем назад
-            if (!ShipyardManager.isShipyardLevel(p.level())
-                    && ShipyardConstants.isPlotGridBlock(px, pz)
+            if (PlotGridConstants.isPlotGridBlock(px, pz)
                     && Sable.HELPER.getContaining(p.level(), px, pz) == null) {
                 if (p instanceof EntityMovementExtension ext) {
                     ext.sable$setTrackingSubLevel(null);
                 }
-                ((ServerGamePacketListenerImpl) (Object) this).teleport(p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot());
-                return;
+                if (!p.isSpectator() || !PlotGridConstants.isPlotGridBlock(p.getX(), p.getZ())) {
+                    ((ServerGamePacketListenerImpl) (Object) this).teleport(p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot());
+                    return;
+                }
             }
             if (!MovementWarden.allows(p, px, py, pz)) {
                 ((ServerGamePacketListenerImpl) (Object) this).teleport(p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot());

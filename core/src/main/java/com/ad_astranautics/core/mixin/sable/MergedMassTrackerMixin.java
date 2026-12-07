@@ -79,7 +79,12 @@ public abstract class MergedMassTrackerMixin {
                 this.subLevel.setLastNetworkedStopped(false);
             }
         } else {
+            boolean rotationPointChanged = pose.rotationPoint().distanceSquared((Vector3dc) this.centerOfMass) > 1.0e-9;
             pose.rotationPoint().set((Vector3dc) this.centerOfMass);
+            if (rotationPointChanged) {
+                this.subLevel.updateLastPose();
+                this.subLevel.setLastNetworkedStopped(false);
+            }
         }
 
         this.lastMass = this.mass;

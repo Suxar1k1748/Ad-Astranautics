@@ -1,19 +1,23 @@
 package com.ad_astranautics.core;
 
 import com.ad_astranautics.core.api.AdAstranauticsModule;
+import com.ad_astranautics.core.client.flag.FlagWaypointScreen;
+import com.ad_astranautics.core.compat.AdAstraCompat;
+import com.ad_astranautics.core.config.Config;
+import com.ad_astranautics.core.sable.plot.SpaceSubLevelTickets;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.fml.loading.LoadingModList;
 import net.neoforged.neoforgespi.language.ModFileScanData;
 import org.objectweb.asm.Type;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.ad_astranautics.core.compat.AdAstraCompat;
-import com.ad_astranautics.core.config.Config;
-import com.ad_astranautics.core.sable.shipyard.SpaceSubLevelTickets;
-import net.neoforged.fml.config.ModConfig;
 
 @Mod(AdAstranauticsMod.MODID)
 public class AdAstranauticsMod {
@@ -29,7 +33,28 @@ public class AdAstranauticsMod {
 
         initModules(modEventBus, modContainer);
 
+        if (FMLEnvironment.dist == Dist.CLIENT
+                && isModLoaded("ad_astra")
+                && isModLoaded("create")) {
+            ClientFlagInit.register();
+        }
+
         modEventBus.addListener(this::commonSetup);
+    }
+
+    public static boolean isModLoaded(String modId) {
+        LoadingModList loadingMods = LoadingModList.get();
+        if (loadingMods != null) {
+            return loadingMods.getModFileById(modId) != null;
+        }
+        ModList modList = ModList.get();
+        return modList != null && modList.isLoaded(modId);
+    }
+
+    private static final class ClientFlagInit {
+        private static void register() {
+            FlagWaypointScreen.registerOpener();
+        }
     }
 
     // ищем модули через скан аннотаций, чтобы ядро не тянуло прямую зависимость от модуля контента
@@ -51,7 +76,7 @@ public class AdAstranauticsMod {
 
     private void commonSetup(FMLCommonSetupEvent event) {
         LOGGER.info("[AdAstranautics] Mod core setup initialized!");
-        if (CorePhysicsBridge.isModLoaded("ad_astra")) {
+        if (isModLoaded("ad_astra")) {
             AdAstraCompat.registerEvents();
         }
     }

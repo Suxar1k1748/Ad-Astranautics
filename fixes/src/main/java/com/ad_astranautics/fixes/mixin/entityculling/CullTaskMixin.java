@@ -13,7 +13,7 @@ import java.util.List;
 public abstract class CullTaskMixin {
 
     @SuppressWarnings("rawtypes")
-    @ModifyVariable(method = "setBlockEntities", at = @At("HEAD"), argsOnly = true)
+    @ModifyVariable(method = "setBlockEntities", at = @At("HEAD"), argsOnly = true, require = 0)
     private List ad_astranautics$appendSubLevelBlockEntities(List blockEntities) {
         return EntityCullingCompatHelper.appendSubLevelBlockEntities(blockEntities);
     }

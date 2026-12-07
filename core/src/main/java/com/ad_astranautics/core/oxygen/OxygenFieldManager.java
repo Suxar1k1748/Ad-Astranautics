@@ -2,14 +2,16 @@ package com.ad_astranautics.core.oxygen;
 
 import com.ad_astranautics.core.CorePhysicsBridge;
 import com.ad_astranautics.core.mixin.adastra.OxygenDistributorBlockEntityAccessor;
-import com.ad_astranautics.core.sable.shipyard.ShipyardConstants;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
+import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
 import com.ad_astranautics.core.util.ShipFieldRegistry;
+import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.companion.SubLevelAccess;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import earth.terrarium.adastra.common.blockentities.machines.OxygenDistributorBlockEntity;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -47,13 +49,15 @@ public class OxygenFieldManager {
     public static boolean hasOxygen(Level level, BlockPos pos) {
         if (level == null || pos == null) return false;
 
-        if (ShipyardConstants.isPlotGridBlock(pos.getX(), pos.getZ())) {
-            SubLevel sub = ShipyardManager.resolveAnySubLevel(level, pos);
+        if (PlotGridConstants.isPlotGridBlock(pos.getX(), pos.getZ())) {
+            SubLevel sub = Sable.HELPER.getContaining(level, (Vec3i) pos);
+            if (sub == null && !level.isClientSide() && level.getServer() != null) {
+                sub = PlotLifecycleHelper.resolveSubLevel(level.getServer(), pos);
+            }
             if (REGISTRY.findInPlot(level, pos, sub, OxygenFieldManager::getDistributedBlocks) != null) {
                 return true;
             }
             if (sub != null && !sub.isRemoved()) {
-                // если в самом плоту кислорода нет, проверяем внешний мир на случай герметичного ровера в ангаре
                 Vec3 worldVec = sub.logicalPose().transformPosition(Vec3.atCenterOf(pos));
                 Level worldLevel = sub.getLevel() != null ? sub.getLevel() : level;
                 return hasOxygenAt(worldLevel, worldVec);
@@ -88,7 +92,7 @@ public class OxygenFieldManager {
             }
         }
 
-        if (ShipyardConstants.isPlotGridBlock(feetPos.x, feetPos.z)) {
+        if (PlotGridConstants.isPlotGridBlock(feetPos.x, feetPos.z)) {
             return hasOxygen(level, BlockPos.containing(feetPos)) || hasOxygen(level, BlockPos.containing(eyePos));
         }
 

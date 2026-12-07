@@ -1,7 +1,6 @@
 package com.ad_astranautics.core.mixin.sable;
 
 import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
 import com.ad_astranautics.core.util.PhysicsStaffTracker;
 import com.ad_astranautics.core.util.SpaceUtil;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -59,28 +58,7 @@ public abstract class SubLevelTrackingSystemMixin {
     @Shadow @Final private ServerLevel level;
     @Shadow private int interpolationTick;
 
-    @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
-    private void ad_astranautics$disableShipyardTrackingTick(SubLevelContainer container, CallbackInfo ci) {
-        if (this.level != null && this.level.dimension().equals(ShipyardManager.SHIPYARD_DIMENSION)) {
-            ci.cancel();
-        }
-    }
-
-    @Inject(method = "onSubLevelAdded", at = @At("HEAD"), cancellable = true)
-    private void ad_astranautics$disableShipyardTrackingAdded(SubLevel subLevel, CallbackInfo ci) {
-        if (this.level != null && this.level.dimension().equals(ShipyardManager.SHIPYARD_DIMENSION)) {
-            ci.cancel();
-        }
-    }
-
-    @Inject(method = "onSubLevelRemoved", at = @At("HEAD"), cancellable = true)
-    private void ad_astranautics$disableShipyardTrackingRemoved(SubLevel subLevel, SubLevelRemovalReason reason, CallbackInfo ci) {
-        if (this.level != null && this.level.dimension().equals(ShipyardManager.SHIPYARD_DIMENSION)) {
-            ci.cancel();
-        }
-    }
-
-    // заворачиваем координаты плота в сетку 128x128, чтобы ключи из верфи не вылетали за массив при пересылке
+    // заворачиваем координаты плота в сетку 128x128, чтобы ключи плота не вылетали за массив при пересылке
     @Inject(
             method = "getSubLevelLong",
             at = @At("HEAD"),
@@ -148,12 +126,11 @@ public abstract class SubLevelTrackingSystemMixin {
                 return false;
             }
 
-            // на стоячем корабле гасим мелкий сдвиг CoM от стройки, чтобы не было однопиксельной тряски
+            // на стоячем корабле гасим мелкую дрожь, но НЕ перезаписываем lastNetworkedPose: иначе дельта накапливается в дрейф
             if (serverSubLevel.getLastNetworkedStopped()) {
                 boolean isResting = serverSubLevel.latestLinearVelocity.lengthSquared() < 1e-4 && 
                                     serverSubLevel.latestAngularVelocity.lengthSquared() < 1e-4;
-                if (isResting) {
-                    serverSubLevel.lastNetworkedPose().set((Pose3dc) logicalPose);
+                if (isResting && original.call(logicalPose, lastNetworkedPose, Math.max(posTol, 0.005), Math.max(rotTol, Math.toRadians(0.05)))) {
                     return true;
                 }
             }
@@ -294,14 +271,23 @@ public abstract class SubLevelTrackingSystemMixin {
             if (distSq <= FULL_RATE_DIST_SQ) {
                 return true;
             }
+            boolean fastMoving = subLevel instanceof ServerSubLevel ssl
+                    && ssl.latestLinearVelocity.lengthSquared() > 16.0;
             int hash = Math.abs(subLevel.getUniqueId().hashCode());
             if (distSq <= NEAR_LOD_DIST_SQ) {
                 return ((this.interpolationTick + hash) & 1) == 0; // 10 Гц на дистанции 64..256 блоков
             }
             if (distSq <= MID_LOD_DIST_SQ) {
-                return ((this.interpolationTick + hash) & 3) == 0; // 5 Гц на дистанции 256..1024 блоков
+                return fastMoving
+                        ? ((this.interpolationTick + hash) & 1) == 0 // 10 Гц для быстрых кораблей на 256..1024
+                        : ((this.interpolationTick + hash) & 3) == 0; // 5 Гц для медленных на 256..1024
             }
-            return ((this.interpolationTick + hash) % 10) == 0; // 2 Гц далее 1024 блоков
+            if (fastMoving) {
+                return distSq <= (2048.0 * 2048.0)
+                        ? ((this.interpolationTick + hash) & 1) == 0 // 10 Гц до 2048 блоков для быстрых объектов
+                        : ((this.interpolationTick + hash) & 3) == 0; // 5 Гц далее 2048 блоков до выгрузки
+            }
+            return ((this.interpolationTick + hash) % 10) == 0; // 2 Гц для медленных далее 1024 блоков
         } catch (Throwable t) {
             ad_astranautics$LOGGER.warn("Failed evaluating SubLevel snapshot LOD, sending packet normally", t);
             return true;

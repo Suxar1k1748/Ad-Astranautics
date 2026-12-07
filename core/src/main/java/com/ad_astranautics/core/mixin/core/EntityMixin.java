@@ -1,8 +1,7 @@
 package com.ad_astranautics.core.mixin.core;
 
 import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
-import com.ad_astranautics.core.sable.shipyard.ShipyardContext;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
 import com.ad_astranautics.core.space.SoftWorldEdge;
 import com.ad_astranautics.core.util.SpaceUtil;
 import com.simibubi.create.content.contraptions.actors.seat.SeatEntity;
@@ -103,7 +102,7 @@ public abstract class EntityMixin {
             if (shipUuid != null) {
                 ServerSubLevel ssl = seat.ad_astranautics$getSubLevel() instanceof ServerSubLevel s ? s : null;
                 if (ssl == null && self.getServer() != null) {
-                    ssl = ShipyardManager.getShip(shipUuid);
+                    ssl = PlotLifecycleHelper.getShip(self.getServer(), shipUuid);
                 }
                 if (ssl != null) {
                     Quaterniondc orientation = ssl.logicalPose().orientation();
@@ -139,7 +138,7 @@ public abstract class EntityMixin {
             if (shipUuid != null && plotPos != null) {
                 ServerSubLevel ssl = seat.ad_astranautics$getSubLevel() instanceof ServerSubLevel s ? s : null;
                 if (ssl == null && self.getServer() != null) {
-                    ssl = ShipyardManager.getShip(shipUuid);
+                    ssl = PlotLifecycleHelper.getShip(self.getServer(), shipUuid);
                 }
                 if (ssl != null) {
                     Pose3dc pose = ssl.logicalPose();
@@ -162,59 +161,5 @@ public abstract class EntityMixin {
     private Vec3 ad_astranautics$softWorldEdge(Vec3 move, MoverType type) {
         if (type != MoverType.SELF && type != MoverType.PLAYER) return move;
         return SoftWorldEdge.filterMove((Entity) (Object) this, move);
-    }
-
-    @Inject(method = "checkInsideBlocks", at = @At("TAIL"))
-    private void ad_astranautics$checkInsideShipBlocks(CallbackInfo ci) {
-        if (!this.isAlive()) {
-            return;
-        }
-        Level currentLevel = this.level();
-        if (currentLevel == null || currentLevel.isClientSide() || ShipyardManager.isShipyardLevel(currentLevel)) {
-            return;
-        }
-        if (!(currentLevel instanceof ServerLevel serverLevel) || serverLevel.getServer() == null) {
-            return;
-        }
-        ServerLevel shipyard = ShipyardManager.getShipyardLevel(serverLevel.getServer());
-        if (shipyard == null) {
-            return;
-        }
-
-        Entity self = (Entity) (Object) this;
-        AABB worldBox = this.getBoundingBox();
-        BoundingBox3d scratchBox = new BoundingBox3d(worldBox);
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-
-        for (SubLevel sub : Sable.HELPER.getAllIntersecting(currentLevel, new BoundingBox3d(worldBox))) {
-            if (!(sub instanceof ServerSubLevel ssl) || ssl.isRemoved()) {
-                continue;
-            }
-            // переводим мировой хитбокс в локальные координаты плота, чтобы дёрнуть entityInside на верфи
-            scratchBox.set(worldBox);
-            scratchBox.transformInverse(ssl.logicalPose(), scratchBox);
-            BlockPos minPos = BlockPos.containing(scratchBox.minX + 1.0E-7, scratchBox.minY + 1.0E-7, scratchBox.minZ + 1.0E-7);
-            BlockPos maxPos = BlockPos.containing(scratchBox.maxX - 1.0E-7, scratchBox.maxY - 1.0E-7, scratchBox.maxZ - 1.0E-7);
-            if (!shipyard.hasChunksAt(minPos, maxPos)) {
-                continue;
-            }
-            ShipyardContext.withShip(ssl, () -> {
-                for (int x = minPos.getX(); x <= maxPos.getX(); x++) {
-                    for (int y = minPos.getY(); y <= maxPos.getY(); y++) {
-                        for (int z = minPos.getZ(); z <= maxPos.getZ(); z++) {
-                            if (!this.isAlive()) {
-                                return;
-                            }
-                            cursor.set(x, y, z);
-                            BlockState state = shipyard.getBlockState(cursor);
-                            if (!state.isAir()) {
-                                state.entityInside(shipyard, cursor, self);
-                                this.onInsideBlock(state);
-                            }
-                        }
-                    }
-                }
-            });
-        }
     }
 }

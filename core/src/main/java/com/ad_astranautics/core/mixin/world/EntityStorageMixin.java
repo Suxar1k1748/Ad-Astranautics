@@ -50,7 +50,7 @@ public abstract class EntityStorageMixin {
             ChunkPos pos = entities.getPos();
             if (entities.isEmpty()) {
                 if (folder != null && !SpaceRegionCache.regionFileExists(folder, pos.getRegionX(), pos.getRegionZ())) {
-                    this.emptyChunks.add(pos.toLong());
+                    // Не копим миллионы координат пустого космоса в emptyChunks, пока .mca не существует
                     ci.cancel();
                 }
             } else if (folder != null) {

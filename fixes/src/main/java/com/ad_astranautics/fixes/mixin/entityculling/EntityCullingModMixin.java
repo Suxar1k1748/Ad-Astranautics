@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(targets = "dev.tr7zw.entityculling.EntityCullingMod", remap = false)
 public abstract class EntityCullingModMixin {
 
-    @Inject(method = "setupAABB", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "setupAABB", at = @At("RETURN"), cancellable = true, require = 0)
     private void ad_astranautics$projectPlotBlockEntityAabb(
             BlockEntity entity,
             BlockPos pos,

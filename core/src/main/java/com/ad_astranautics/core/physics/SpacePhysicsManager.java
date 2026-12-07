@@ -8,7 +8,6 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
-import com.ad_astranautics.core.diagnostics.SpaceDiagnostics;
 
 public final class SpacePhysicsManager {
 
@@ -43,12 +42,6 @@ public final class SpacePhysicsManager {
         p.wakeUp(ssl);
         if (lin != null) ssl.latestLinearVelocity.set(lin);
         if (ang != null) ssl.latestAngularVelocity.set(ang);
-        if (SpaceDiagnostics.ENABLED) {
-            SpaceDiagnostics.recordMotionIntent(
-                    ssl.getUniqueId(), "SpacePhysicsManager.java",
-                    lin != null ? lin.length() : 0.0,
-                    ang != null ? ang.length() : 0.0);
-        }
     }
 
     public void teleportShip(ServerSubLevel ssl, @Nullable Vector3dc pos, @Nullable Quaterniondc rot) {

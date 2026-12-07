@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(targets = "dev.tr7zw.entityculling.EntityCullingModBase", remap = false)
 public abstract class EntityCullingModBaseMixin {
 
-    @Inject(method = "prefetchEntityData", at = @At("RETURN"))
+    @Inject(method = "prefetchEntityData", at = @At("RETURN"), require = 0)
     private void ad_astranautics$projectPlotEntityData(Entity entity, CallbackInfoReturnable<Object> cir) {
         EntityCullingCompatHelper.projectPlotEntity(entity, cir.getReturnValue());
     }

@@ -65,7 +65,7 @@ public class EarthSkyRenderer {
         float rawSunZ = 0.0f;
 
         Vector3f sunDir = new Vector3f(rawSunX, rawSunY, rawSunZ);
-        // наклон на юг по X оставляет восход и закат синхроными с ванильным светом
+        // наклон на юг по X оставляет восход и закат синхронными с ванильным светом
         sunDir.rotateX(axialTiltRad);
         sunDir.normalize();
 

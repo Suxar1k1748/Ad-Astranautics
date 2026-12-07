@@ -10,6 +10,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -168,6 +169,40 @@ public final class AlphaNoticeTitleButtonHandler {
                     gg.fill(px, ry, px + 1, ry + 1, color);
                 }
             }
+
+            if (Config.hasUnseenNoticeVersion()) {
+                renderUpdateDot(gg, getX() + 1, getY() + height - 6, 1.0f);
+            }
         }
+    }
+
+    public static void renderUpdateDot(GuiGraphics gg, int x, int y, float alpha) {
+        if (alpha <= 0.02f) {
+            return;
+        }
+        int outline = applyColorAlpha(0xCC160608, alpha);
+        int body = applyColorAlpha(0xFFE6202E, alpha);
+        int highlight = applyColorAlpha(0xFFFF7A82, alpha);
+        int shadow = applyColorAlpha(0xFFB3101D, alpha);
+
+        gg.fill(x + 1, y - 1, x + 4, y, outline);
+        gg.fill(x, y, x + 1, y + 1, outline);
+        gg.fill(x + 4, y, x + 5, y + 1, outline);
+        gg.fill(x - 1, y + 1, x, y + 4, outline);
+        gg.fill(x + 5, y + 1, x + 6, y + 4, outline);
+        gg.fill(x, y + 4, x + 1, y + 5, outline);
+        gg.fill(x + 4, y + 4, x + 5, y + 5, outline);
+        gg.fill(x + 1, y + 5, x + 4, y + 6, outline);
+
+        gg.fill(x + 1, y, x + 4, y + 5, body);
+        gg.fill(x, y + 1, x + 5, y + 4, body);
+        gg.fill(x + 1, y + 1, x + 2, y + 2, highlight);
+        gg.fill(x + 1, y + 4, x + 4, y + 5, shadow);
+        gg.fill(x + 3, y + 3, x + 4, y + 4, shadow);
+    }
+
+    private static int applyColorAlpha(int argb, float alpha) {
+        int a = Math.round(((argb >>> 24) & 0xFF) * Mth.clamp(alpha, 0.0f, 1.0f));
+        return (a << 24) | (argb & 0x00FFFFFF);
     }
 }

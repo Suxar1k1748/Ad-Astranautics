@@ -1,7 +1,7 @@
 package com.ad_astranautics.core.space;
 
 import com.ad_astranautics.core.physics.SpacePhysicsManager;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import com.ad_astranautics.core.util.SpaceUtil;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
@@ -36,8 +36,6 @@ public final class SoftWorldEdge {
 
     public static void tick(MinecraftServer server) {
         for (ServerLevel level : server.getAllLevels()) {
-            if (ShipyardManager.isShipyardLevel(level))
-                continue;
             tickShips(level);
             for (ServerPlayer player : level.players())
                 holdPlayer(player);
@@ -102,9 +100,7 @@ public final class SoftWorldEdge {
             return move;
         if (entity.isPassenger() || Sable.HELPER.getTrackingSubLevel(entity) != null)
             return move;
-        if (ShipyardManager.isShipyardLevel(level))
-            return move;
-        if (ShipyardManager.isShipyardPlotOrCoordinates(entity.blockPosition())
+        if (PlotGridConstants.isPlotGridBlock(entity.getX(), entity.getZ())
                 || Sable.HELPER.getContaining(entity) != null) {
             return move;
         }

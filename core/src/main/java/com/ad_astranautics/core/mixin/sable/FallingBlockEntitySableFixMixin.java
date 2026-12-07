@@ -1,6 +1,5 @@
 package com.ad_astranautics.core.mixin.sable;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import dev.ryanhcode.sable.Sable;
@@ -29,7 +28,7 @@ public abstract class FallingBlockEntitySableFixMixin {
     )
     private void ad_astranautics$fixFallingBlockGroundCheck(CallbackInfo ci, @Local(ordinal = 0) LocalRef<BlockPos> blockPos) {
         FallingBlockEntity self = (FallingBlockEntity) (Object) this;
-        if (self.level() instanceof ServerLevel sl && !ShipyardManager.isShipyardLevel(sl)) {
+        if (self.level() instanceof ServerLevel sl) {
             SubLevel tracking = Sable.HELPER.getTrackingSubLevel(self);
             if (tracking != null && tracking.getPlot() != null && tracking.getPlot().getBoundingBox() != null) {
                 Vec3 localPos = tracking.logicalPose().transformPositionInverse(self.position());

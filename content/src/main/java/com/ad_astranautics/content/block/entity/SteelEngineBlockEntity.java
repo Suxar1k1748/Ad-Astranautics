@@ -2,7 +2,7 @@ package com.ad_astranautics.content.block.entity;
 
 import com.ad_astranautics.content.ModBlocks.SteelEngineBlock;
 import com.ad_astranautics.core.config.Config;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
 import com.ad_astranautics.core.util.SpaceUtil;
 import com.google.common.collect.ImmutableList;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
@@ -42,7 +42,6 @@ import org.joml.Vector3d;
 
 import java.util.List;
 import com.ad_astranautics.content.client.SteelEngineClientHelper;
-import com.ad_astranautics.core.diagnostics.SpaceDiagnostics;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3dc;
@@ -134,8 +133,28 @@ public class SteelEngineBlockEntity extends SmartBlockEntity {
         { 1.00f, 0.94f, 0.50f }
     };
 
+    public static final float[][] CRYO_FLAME_COLORS = new float[][] {
+        { 0.00f, 0.00f, 0.00f },
+        { 0.30f, 0.78f, 0.98f },
+        { 0.34f, 0.81f, 0.98f },
+        { 0.38f, 0.84f, 0.99f },
+        { 0.42f, 0.86f, 0.99f },
+        { 0.46f, 0.89f, 0.99f },
+        { 0.50f, 0.91f, 1.00f },
+        { 0.54f, 0.93f, 1.00f },
+        { 0.58f, 0.94f, 1.00f },
+        { 0.62f, 0.95f, 1.00f },
+        { 0.66f, 0.96f, 1.00f },
+        { 0.70f, 0.97f, 1.00f },
+        { 0.73f, 0.98f, 1.00f },
+        { 0.76f, 0.98f, 1.00f },
+        { 0.79f, 0.99f, 1.00f },
+        { 0.82f, 0.99f, 1.00f }
+    };
+
     private boolean wasTankEmpty = true;
     private int lastSyncedFluidAmount = -1;
+    private boolean lastSyncedCryoFuel = false;
 
     private final FluidTank tank = new FluidTank(TANK_CAPACITY, SteelEngineBlockEntity::isRocketFuel) {
         @Override
@@ -143,8 +162,13 @@ public class SteelEngineBlockEntity extends SmartBlockEntity {
             setChanged();
             int amount = this.getFluidAmount();
             boolean isEmptyNow = amount <= 0;
-            if (isEmptyNow != wasTankEmpty || lastSyncedFluidAmount < 0 || Math.abs(amount - lastSyncedFluidAmount) >= 150) {
+            boolean isCryoNow = isCryoFuel(this.getFluid());
+            if (isEmptyNow != wasTankEmpty
+                    || isCryoNow != lastSyncedCryoFuel
+                    || lastSyncedFluidAmount < 0
+                    || Math.abs(amount - lastSyncedFluidAmount) >= 150) {
                 wasTankEmpty = isEmptyNow;
+                lastSyncedCryoFuel = isCryoNow;
                 lastSyncedFluidAmount = amount;
                 if (level != null && !level.isClientSide()) {
                     BlockState state = getBlockState();
@@ -273,17 +297,34 @@ public class SteelEngineBlockEntity extends SmartBlockEntity {
         }
     }
 
+    public static boolean isCryoFuel(FluidStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        Fluid fluid = stack.getFluid();
+        if (fluid == ModFluids.CRYO_FUEL.get() || fluid == ModFluids.FLOWING_CRYO_FUEL.get()) {
+            return true;
+        }
+        ResourceLocation key = BuiltInRegistries.FLUID.getKey(fluid);
+        return key != null && "ad_astra".equals(key.getNamespace()) && key.getPath().contains("cryo_fuel");
+    }
+
     public static boolean isRocketFuel(FluidStack stack) {
         if (stack == null || stack.isEmpty()) return false;
+        if (isCryoFuel(stack)) {
+            return true;
+        }
         Fluid fluid = stack.getFluid();
         if (fluid == ModFluids.FUEL.get() || fluid == ModFluids.FLOWING_FUEL.get()) {
             return true;
         }
         ResourceLocation key = BuiltInRegistries.FLUID.getKey(fluid);
-        if (key != null && "ad_astra".equals(key.getNamespace()) && key.getPath().contains("fuel") && !key.getPath().contains("cryo")) {
+        if (key != null && "ad_astra".equals(key.getNamespace()) && key.getPath().contains("fuel")) {
             return true;
         }
         return false;
+    }
+
+    public boolean isRunningCryoFuel() {
+        return isCryoFuel(tank.getFluid());
     }
 
     public FluidTank getTank() {
@@ -565,14 +606,6 @@ public class SteelEngineBlockEntity extends SmartBlockEntity {
                 this.impactNormal.getStepY() * 0.05,
                 this.impactNormal.getStepZ() * 0.05
             ));
-            if (targetLevel instanceof ServerLevel serverHitLevel
-                    && serverHitLevel.getServer() != null
-                    && ShipyardManager.isStoredInShipyard(serverHitLevel, hitPos)) {
-                ServerLevel shipyard = ShipyardManager.getShipyardLevel(serverHitLevel.getServer());
-                if (shipyard != null) {
-                    targetLevel = shipyard;
-                }
-            }
             BlockState hitState = targetLevel.getBlockState(hitPos);
 
             BlockPos firePos = hitPos.relative(this.impactNormal);
@@ -630,7 +663,9 @@ public class SteelEngineBlockEntity extends SmartBlockEntity {
         if (access instanceof SubLevel sl) {
             return sl;
         }
-        return ShipyardManager.resolveAnySubLevel(level, worldPosition);
+        return level != null && !level.isClientSide() && level.getServer() != null
+                ? PlotLifecycleHelper.resolveSubLevel(level.getServer(), worldPosition)
+                : null;
     }
 
     public static final double ENGINE_GIMBAL_DEADZONE = 1.0;
@@ -733,10 +768,6 @@ public class SteelEngineBlockEntity extends SmartBlockEntity {
         ps.getPipeline().wakeUp(ship);
         ship.setLastNetworkedStopped(false);
         handle.applyLinearAndAngularImpulse(impulse, torque, true);
-        if (SpaceDiagnostics.ENABLED) {
-            SpaceDiagnostics.recordMotionIntent(
-                    ship.getUniqueId(), "SteelEngineBlockEntity.java", deltaV, torque.length());
-        }
     }
 
     private void applyBeamDamage(Level targetLevel, AABB aabb, Vec3 beamStart, Vec3 beamEnd, Vec3 pushVec, int power) {
@@ -823,6 +854,7 @@ public class SteelEngineBlockEntity extends SmartBlockEntity {
             tank.readFromNBT(registries, tag.getCompound("Tank"));
         }
         wasTankEmpty = tank.getFluidAmount() <= 0;
+        lastSyncedCryoFuel = isCryoFuel(tank.getFluid());
         lastSyncedFluidAmount = tank.getFluidAmount();
         fuelRemainder = tag.getDouble("FuelRemainder");
         isRunning = tag.getBoolean("IsRunning");

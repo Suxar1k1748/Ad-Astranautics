@@ -1,7 +1,7 @@
 package com.ad_astranautics.core.util;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardConstants;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
+import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3dc;
@@ -18,7 +18,6 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -29,10 +28,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/**
- * Shared client/server registry and spatial query helper for Ad Astra field machines
- * (oxygen distributors, gravity normalizers) placed on planets or inside shipyard ships.
- */
 public final class ShipFieldRegistry<T extends BlockEntity> {
 
     public record FieldHit<T extends BlockEntity>(T machine, @Nullable SubLevel subLevel) {}
@@ -78,10 +73,6 @@ public final class ShipFieldRegistry<T extends BlockEntity> {
         clientByDimension.clear();
     }
 
-    /**
-     * Resolves the owning {@link ServerSubLevel} of a server-side block entity whether its plot chunks
-     * reside in {@code ad_astranautics:shipyard} or directly in the host dimension (e.g. {@code .slvlr} reload).
-     */
     @Nullable
     public static ServerSubLevel resolveServerMachineShip(
             @Nullable MinecraftServer server,
@@ -89,24 +80,15 @@ public final class ShipFieldRegistry<T extends BlockEntity> {
     ) {
         if (server == null || machine == null) return null;
         BlockPos pos = machine.getBlockPos();
-        ServerSubLevel byPlot = ShipyardManager.getSubLevelForPlot(server, pos);
-        if (byPlot != null) {
-            return byPlot;
-        }
         if (machine.getLevel() instanceof ServerLevel ml) {
             SubLevel containing = Sable.HELPER.getContaining(ml, (Vec3i) pos);
             if (containing instanceof ServerSubLevel ssl) {
                 return ssl;
             }
         }
-        return null;
+        return PlotLifecycleHelper.resolveSubLevel(server, pos);
     }
 
-    /**
-     * Visits every live server-side machine relevant to {@code level} from both {@code level.dimension()}
-     * and {@link ShipyardManager#SHIPYARD_DIMENSION}, paired with its owning {@link ServerSubLevel}
-     * (or {@code null} for true ground machines in {@code level}).
-     */
     public void forEachServerCandidate(Level level, BiConsumer<T, @Nullable ServerSubLevel> visitor) {
         MinecraftServer server = level.getServer();
         if (server == null) return;
@@ -158,7 +140,7 @@ public final class ShipFieldRegistry<T extends BlockEntity> {
         }
 
         BlockPos worldBlockPos = BlockPos.containing(worldPos);
-        if (!ShipyardConstants.isPlotGridBlock(worldBlockPos.getX(), worldBlockPos.getZ())) {
+        if (!PlotGridConstants.isPlotGridBlock(worldBlockPos.getX(), worldBlockPos.getZ())) {
             T direct = findGroundMatch(level, worldBlockPos, blocksFn);
             if (direct != null) {
                 return new FieldHit<>(direct, null);
@@ -223,38 +205,23 @@ public final class ShipFieldRegistry<T extends BlockEntity> {
     }
 
     private List<Set<T>> collectServerPools(Level level) {
-        List<Set<T>> pools = new ArrayList<>(2);
         Set<T> own = registry(level).get(level.dimension());
-        if (own != null && !own.isEmpty()) {
-            pools.add(own);
-        }
-        if (!ShipyardManager.SHIPYARD_DIMENSION.equals(level.dimension())) {
-            Set<T> shipyard = registry(level).get(ShipyardManager.SHIPYARD_DIMENSION);
-            if (shipyard != null && !shipyard.isEmpty()) {
-                pools.add(shipyard);
-            }
-        }
-        return pools;
+        return own != null && !own.isEmpty() ? List.of(own) : List.of();
     }
 
     private boolean hasAnyMachines(Level level) {
         Set<T> own = registry(level).get(level.dimension());
-        if (own != null && !own.isEmpty()) return true;
-        if (!level.isClientSide() && !ShipyardManager.SHIPYARD_DIMENSION.equals(level.dimension())) {
-            Set<T> shipyard = registry(level).get(ShipyardManager.SHIPYARD_DIMENSION);
-            return shipyard != null && !shipyard.isEmpty();
-        }
-        return false;
+        return own != null && !own.isEmpty();
     }
 
     private static boolean isGroundMachineInLevel(Level level, BlockEntity machine) {
         BlockPos pos = machine.getBlockPos();
-        return machine.getLevel() == level && !ShipyardConstants.isPlotGridBlock(pos.getX(), pos.getZ());
+        return machine.getLevel() == level && !PlotGridConstants.isPlotGridBlock(pos.getX(), pos.getZ());
     }
 
     private static boolean isGroundClientMachine(Level level, BlockEntity machine) {
         BlockPos pos = machine.getBlockPos();
-        return !ShipyardConstants.isPlotGridBlock(pos.getX(), pos.getZ())
+        return !PlotGridConstants.isPlotGridBlock(pos.getX(), pos.getZ())
                 && Sable.HELPER.getContaining(level, (Vec3i) pos) == null;
     }
 
@@ -284,12 +251,21 @@ public final class ShipFieldRegistry<T extends BlockEntity> {
     private static boolean isWorldPosNearSubLevel(@Nullable SubLevel sub, Vec3 worldPos) {
         if (sub == null || sub.isRemoved()) return false;
         BoundingBox3dc bb = sub.boundingBox();
-        double maxDim = bb != null ? Math.max(bb.width(), Math.max(bb.height(), bb.length())) : 0.0;
-        double maxRange = maxDim + 64.0;
-        Vector3d center = bb != null ? bb.center() : sub.logicalPose().position();
+        double maxDim = 0.0;
+        if (bb != null && Double.isFinite(bb.minX()) && Double.isFinite(bb.maxX())
+                && bb.maxX() >= bb.minX() && bb.maxY() >= bb.minY() && bb.maxZ() >= bb.minZ()) {
+            maxDim = Math.max(bb.width(), Math.max(bb.height(), bb.length()));
+            if (maxDim > 0.0 && isWithinRange(worldPos, bb.center(), maxDim + 64.0)) {
+                return true;
+            }
+        }
+        return isWithinRange(worldPos, sub.logicalPose().position(), Math.max(maxDim + 128.0, 256.0));
+    }
+
+    private static boolean isWithinRange(Vec3 worldPos, Vector3d center, double range) {
         double dx = worldPos.x - center.x;
         double dy = worldPos.y - center.y;
         double dz = worldPos.z - center.z;
-        return dx * dx + dy * dy + dz * dz <= maxRange * maxRange;
+        return dx * dx + dy * dy + dz * dz <= range * range;
     }
 }

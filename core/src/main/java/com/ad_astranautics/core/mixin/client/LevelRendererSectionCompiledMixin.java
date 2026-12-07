@@ -1,6 +1,6 @@
 package com.ad_astranautics.core.mixin.client;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardConstants;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import com.ad_astranautics.core.util.SpaceUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -18,7 +18,7 @@ public class LevelRendererSectionCompiledMixin {
     private void ad_astranautics$bypassSectionCompiledCheck(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level != null && (SpaceUtil.isSpaceLevel(mc.level)
-                || ShipyardConstants.isPlotGridBlock(pos.getX(), pos.getZ())
+                || PlotGridConstants.isPlotGridBlock(pos.getX(), pos.getZ())
                 || pos.getY() >= mc.level.getMaxBuildHeight()
                 || pos.getY() < mc.level.getMinBuildHeight())) {
             cir.setReturnValue(true);

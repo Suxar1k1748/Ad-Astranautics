@@ -15,7 +15,9 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
@@ -28,6 +30,9 @@ public class AlphaNoticeScreen extends Screen {
 
     private static final float OPEN_DURATION_MS = 620.0f;
     private static final float CLOSE_DURATION_MS = 230.0f;
+    private static final float CHANGELOG_TOGGLE_DURATION_MS = 240.0f;
+    private static final int ENTRY_HEADER_H = 15;
+    private static final int ENTRY_GAP = 5;
 
     @Nullable
     private final Screen parent;
@@ -39,11 +44,62 @@ public class AlphaNoticeScreen extends Screen {
     private boolean closing = false;
     private long closeStartMs = 0L;
     private boolean markedShown = false;
+    @Nullable
+    private final String unseenVersion;
+    private final boolean hasExactChangelogMatch;
+
+    private record ChangelogEntry(String versionPrefix, String versionKey, String dateKey, boolean latest, String... noteKeys) {}
+
+    private static final List<ChangelogEntry> CHANGELOG_ENTRIES = List.of(
+            new ChangelogEntry(
+                    "0.2.0",
+                    "ad_astranautics.alpha_notice.changelog.v0_2_0.title",
+                    "ad_astranautics.alpha_notice.changelog.v0_2_0.date",
+                    true,
+                    "ad_astranautics.alpha_notice.changelog.v0_2_0.item1",
+                    "ad_astranautics.alpha_notice.changelog.v0_2_0.item2",
+                    "ad_astranautics.alpha_notice.changelog.v0_2_0.item3",
+                    "ad_astranautics.alpha_notice.changelog.v0_2_0.item4",
+                    "ad_astranautics.alpha_notice.changelog.v0_2_0.item5"
+            ),
+            new ChangelogEntry(
+                    "0.1.1",
+                    "ad_astranautics.alpha_notice.changelog.v0_1_1.title",
+                    "ad_astranautics.alpha_notice.changelog.v0_1_1.date",
+                    false,
+                    "ad_astranautics.alpha_notice.changelog.v0_1_1.item1"
+            ),
+            new ChangelogEntry(
+                    "0.1.0",
+                    "ad_astranautics.alpha_notice.changelog.v0_1_0.title",
+                    "ad_astranautics.alpha_notice.changelog.v0_1_0.date",
+                    false,
+                    "ad_astranautics.alpha_notice.changelog.v0_1_0.item1",
+                    "ad_astranautics.alpha_notice.changelog.v0_1_0.item2"
+            )
+    );
+
+    private final boolean[] changelogExpanded = new boolean[CHANGELOG_ENTRIES.size()];
+    private final float[] changelogRawProgress = new float[CHANGELOG_ENTRIES.size()];
+    private long lastChangelogAnimMs = Util.getMillis();
 
     private int panelW;
     private int panelH;
     private int panelLeft;
     private int panelTop;
+    private int leftRight;
+    private int changelogLeft;
+    private int changelogRight;
+    private int clipLeft;
+    private int clipTop;
+    private int clipRight;
+    private int clipBottom;
+
+    private float changelogScroll = 0.0f;
+    private int changelogMaxScroll = 0;
+    private boolean draggingScrollbar = false;
+    private double dragStartMouseY = 0.0;
+    private float dragStartScroll = 0.0f;
 
     public AlphaNoticeScreen(@Nullable Screen parent, boolean openedFromButton, float originX, float originY) {
         super(Component.translatable("ad_astranautics.alpha_notice.header"));
@@ -52,6 +108,10 @@ public class AlphaNoticeScreen extends Screen {
         this.originX = originX;
         this.originY = originY;
         this.openStartMs = Util.getMillis();
+        String currentVersion = AlphaNoticeInfo.getCurrentModVersion();
+        this.unseenVersion = Config.hasUnseenNoticeVersion(currentVersion) ? currentVersion : null;
+        this.hasExactChangelogMatch = this.unseenVersion != null && CHANGELOG_ENTRIES.stream()
+                .anyMatch(entry -> AlphaNoticeInfo.matchesChangelogVersion(this.unseenVersion, entry.versionPrefix()));
     }
 
     @Override
@@ -61,10 +121,27 @@ public class AlphaNoticeScreen extends Screen {
             parent.resize(minecraft, width, height);
         }
 
-        panelW = Math.min(404, width - 28);
-        panelH = Math.min(242, height - 24);
+        panelW = Math.min(584, width - 20);
+        panelH = Math.min(254, height - 20);
         panelLeft = (width - panelW) / 2;
         panelTop = (height - panelH) / 2;
+
+        int innerLeft = 8;
+        int innerTop = 24;
+        int innerRight = panelW - 8;
+        int innerBottom = panelH - 8;
+        int gap = 6;
+        int innerW = innerRight - innerLeft;
+        int changelogW = Mth.clamp(Math.round(innerW * 0.43f), 156, 236);
+        leftRight = innerRight - changelogW - gap;
+        changelogLeft = leftRight + gap;
+        changelogRight = innerRight;
+
+        clipLeft = changelogLeft + 6;
+        clipTop = innerTop + 17;
+        clipRight = changelogRight - 8;
+        clipBottom = innerBottom - 4;
+        recomputeChangelogBounds();
 
         HologramButton topCloseBtn = new HologramButton(
                 panelLeft + panelW - 22,
@@ -78,11 +155,16 @@ public class AlphaNoticeScreen extends Screen {
         addRenderableWidget(topCloseBtn);
 
         int btnY = panelTop + panelH - 29;
+        int btnAreaX = panelLeft + innerLeft + 8;
+        int btnAreaW = (leftRight - innerLeft) - 16;
+        int btnGap = 5;
+        int w1 = Math.max(46, (btnAreaW - btnGap * 2) / 3);
+        int w3 = Math.max(46, btnAreaW - w1 * 2 - btnGap * 2);
 
         HologramButton discordBtn = new HologramButton(
-                panelLeft + 14,
+                btnAreaX,
                 btnY,
-                92,
+                w1,
                 18,
                 Component.translatable("ad_astranautics.alpha_notice.discord_button"),
                 false,
@@ -93,9 +175,9 @@ public class AlphaNoticeScreen extends Screen {
 
         boolean hasGithub = AlphaNoticeInfo.hasGithubUrl();
         HologramButton githubBtn = new HologramButton(
-                panelLeft + 112,
+                btnAreaX + w1 + btnGap,
                 btnY,
-                92,
+                w1,
                 18,
                 Component.translatable(hasGithub
                         ? "ad_astranautics.alpha_notice.github_button"
@@ -116,9 +198,9 @@ public class AlphaNoticeScreen extends Screen {
         addRenderableWidget(githubBtn);
 
         HologramButton closeBtn = new HologramButton(
-                panelLeft + panelW - 102,
+                btnAreaX + (w1 + btnGap) * 2,
                 btnY,
-                88,
+                w3,
                 18,
                 Component.translatable("ad_astranautics.alpha_notice.close_button"),
                 false,
@@ -137,8 +219,18 @@ public class AlphaNoticeScreen extends Screen {
     private void markAcknowledged() {
         if (!markedShown) {
             markedShown = true;
-            Config.markAlphaNoticeShown();
+            Config.markAlphaNoticeShown(AlphaNoticeInfo.getCurrentModVersion());
         }
+    }
+
+    private boolean isEntryUnread(ChangelogEntry entry) {
+        if (unseenVersion == null) {
+            return false;
+        }
+        if (AlphaNoticeInfo.matchesChangelogVersion(unseenVersion, entry.versionPrefix())) {
+            return true;
+        }
+        return entry.latest() && !hasExactChangelogMatch;
     }
 
     @Override
@@ -152,7 +244,102 @@ public class AlphaNoticeScreen extends Screen {
             startClosing();
             return true;
         }
+        if (changelogMaxScroll > 0) {
+            if (keyCode == GLFW.GLFW_KEY_DOWN) {
+                changelogScroll = Mth.clamp(changelogScroll + 14.0f, 0.0f, changelogMaxScroll);
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_UP) {
+                changelogScroll = Mth.clamp(changelogScroll - 14.0f, 0.0f, changelogMaxScroll);
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_PAGE_DOWN) {
+                changelogScroll = Mth.clamp(changelogScroll + Math.max(24, (clipBottom - clipTop) - 20), 0.0f, changelogMaxScroll);
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_PAGE_UP) {
+                changelogScroll = Mth.clamp(changelogScroll - Math.max(24, (clipBottom - clipTop) - 20), 0.0f, changelogMaxScroll);
+                return true;
+            }
+        }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (changelogMaxScroll > 0 && !closing) {
+            double lx = mouseX - panelLeft;
+            double ly = mouseY - panelTop;
+            if (lx >= 0 && lx <= panelW && ly >= 0 && ly <= panelH) {
+                changelogScroll = Mth.clamp(changelogScroll - (float) (scrollY * 18.0), 0.0f, changelogMaxScroll);
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && !closing) {
+            double lx = mouseX - panelLeft;
+            double ly = mouseY - panelTop;
+            if (changelogMaxScroll > 0 && lx >= changelogRight - 8 && lx <= changelogRight && ly >= clipTop && ly <= clipBottom) {
+                int viewH = Math.max(16, clipBottom - clipTop);
+                int thumbH = Math.max(16, Math.round(viewH * (viewH / (float) (viewH + changelogMaxScroll))));
+                int thumbTop = clipTop + Math.round((viewH - thumbH) * (changelogScroll / changelogMaxScroll));
+                if (ly >= thumbTop && ly <= thumbTop + thumbH) {
+                    draggingScrollbar = true;
+                    dragStartMouseY = mouseY;
+                    dragStartScroll = changelogScroll;
+                } else {
+                    float ratio = (float) ((ly - clipTop - thumbH * 0.5) / Math.max(1, viewH - thumbH));
+                    changelogScroll = Mth.clamp(ratio * changelogMaxScroll, 0.0f, changelogMaxScroll);
+                    draggingScrollbar = true;
+                    dragStartMouseY = mouseY;
+                    dragStartScroll = changelogScroll;
+                }
+                return true;
+            }
+            int contentW = Math.max(60, clipRight - clipLeft - 2);
+            if (lx >= clipLeft && lx <= clipLeft + contentW && ly >= clipTop && ly <= clipBottom) {
+                int y = clipTop - Math.round(changelogScroll);
+                for (int i = 0; i < CHANGELOG_ENTRIES.size(); i++) {
+                    if (ly >= y && ly < y + ENTRY_HEADER_H) {
+                        changelogExpanded[i] = !changelogExpanded[i];
+                        if (minecraft != null) {
+                            minecraft.getSoundManager().play(
+                                    SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, changelogExpanded[i] ? 1.15f : 0.9f)
+                            );
+                        }
+                        return true;
+                    }
+                    int fullBodyH = computeEntryBodyHeight(CHANGELOG_ENTRIES.get(i), contentW);
+                    y += ENTRY_HEADER_H + Math.round(fullBodyH * easeInOutCubic(changelogRawProgress[i])) + ENTRY_GAP;
+                }
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (draggingScrollbar && button == 0 && changelogMaxScroll > 0) {
+            int viewH = Math.max(16, clipBottom - clipTop);
+            int thumbH = Math.max(16, Math.round(viewH * (viewH / (float) (viewH + changelogMaxScroll))));
+            int trackTravel = Math.max(1, viewH - thumbH);
+            double dy = mouseY - dragStartMouseY;
+            changelogScroll = Mth.clamp(dragStartScroll + (float) (dy / trackTravel) * changelogMaxScroll, 0.0f, changelogMaxScroll);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            draggingScrollbar = false;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
@@ -181,6 +368,7 @@ public class AlphaNoticeScreen extends Screen {
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         long now = Util.getMillis();
+        updateChangelogAnimation(now);
 
         if (parent != null) {
             renderParentWithoutButtons(gg, partialTick);
@@ -318,10 +506,17 @@ public class AlphaNoticeScreen extends Screen {
 
         int innerLeft = 8;
         int innerTop = 24;
-        int innerRight = panelW - 8;
         int innerBottom = panelH - 8;
-        gg.fill(innerLeft, innerTop, innerRight, innerBottom, applyAlpha(0x28175A6E, animT));
-        gg.fill(innerLeft, innerTop, innerRight, innerTop + 14, applyAlpha(0x4E23829C, animT));
+        gg.fill(innerLeft, innerTop, leftRight, innerBottom, applyAlpha(0x28175A6E, animT));
+        gg.fill(innerLeft, innerTop, leftRight, innerTop + 14, applyAlpha(0x4E23829C, animT));
+
+        gg.fill(changelogLeft, innerTop, changelogRight, innerBottom, applyAlpha(0x2E11485A, animT));
+        gg.fill(changelogLeft, innerTop, changelogRight, innerTop + 14, applyAlpha(0x5223829C, animT));
+        int subBorder = applyAlpha(0x773CBAD8, animT);
+        gg.fill(changelogLeft, innerTop, changelogRight, innerTop + 1, subBorder);
+        gg.fill(changelogLeft, innerBottom - 1, changelogRight, innerBottom, subBorder);
+        gg.fill(changelogLeft, innerTop + 1, changelogLeft + 1, innerBottom - 1, subBorder);
+        gg.fill(changelogRight - 1, innerTop + 1, changelogRight, innerBottom - 1, subBorder);
 
         int gridColor = applyAlpha(0x2442C6E4, animT);
         for (int gx = 12; gx < panelW; gx += 14) {
@@ -392,32 +587,253 @@ public class AlphaNoticeScreen extends Screen {
         Component subHeader = Component.translatable("ad_astranautics.alpha_notice.subheader");
         gg.drawString(font, subHeader, innerLeft + 8, innerTop + 3, applyAlpha(0xFFD6F7FF, animT), false);
 
-        int textLeft = innerLeft + 14;
-        int maxTextWidth = panelW - 44;
-        int curY = innerTop + 23;
+        int textLeft = innerLeft + 10;
+        int maxTextWidth = Math.max(80, leftRight - textLeft - 10);
+        int curY = innerTop + 21;
 
         Component alphaHeadline = Component.translatable("ad_astranautics.alpha_notice.alpha_badge")
                 .withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD);
         gg.drawString(font, alphaHeadline, textLeft, curY, applyAlpha(0xFFFFE055, animT), true);
-        curY += 15;
+        curY += 14;
 
         curY = drawWrapped(gg, Component.translatable("ad_astranautics.alpha_notice.body_bugs"),
-                textLeft, curY, maxTextWidth, applyAlpha(0xFFE4F8FD, animT), 11);
-        curY += 7;
+                textLeft, curY, maxTextWidth, applyAlpha(0xFFE4F8FD, animT), 10);
+        curY += 6;
 
         curY = drawWrapped(gg, Component.translatable("ad_astranautics.alpha_notice.body_do_not_spam"),
-                textLeft, curY, maxTextWidth, applyAlpha(0xFFFFB27A, animT), 11);
-        curY += 7;
+                textLeft, curY, maxTextWidth, applyAlpha(0xFFFFB27A, animT), 10);
+        curY += 6;
 
         drawWrapped(gg, Component.translatable("ad_astranautics.alpha_notice.body_report"),
-                textLeft, curY, maxTextWidth, applyAlpha(0xFF9DEFFF, animT), 11);
+                textLeft, curY, maxTextWidth, applyAlpha(0xFF9DEFFF, animT), 10);
 
+        String visibleDiscordUrl = font.plainSubstrByWidth(AlphaNoticeInfo.DISCORD_URL, maxTextWidth);
         gg.drawString(font,
-                Component.literal(AlphaNoticeInfo.DISCORD_URL),
+                Component.literal(visibleDiscordUrl),
                 textLeft,
-                panelH - 42,
+                panelH - 41,
                 applyAlpha(0xFF6AEBFF, animT),
                 false);
+
+        renderChangelogPanel(gg, innerTop, animT, mouseX, mouseY, panelCenterX, panelCenterY, scaleX, scaleY);
+    }
+
+    private void updateChangelogAnimation(long now) {
+        float dt = Math.min(80L, Math.max(0L, now - lastChangelogAnimMs)) / CHANGELOG_TOGGLE_DURATION_MS;
+        lastChangelogAnimMs = now;
+        boolean changed = false;
+        for (int i = 0; i < CHANGELOG_ENTRIES.size(); i++) {
+            float target = changelogExpanded[i] ? 1.0f : 0.0f;
+            float cur = changelogRawProgress[i];
+            if (cur != target) {
+                changelogRawProgress[i] = cur < target
+                        ? Math.min(target, cur + dt)
+                        : Math.max(target, cur - dt);
+                changed = true;
+            }
+        }
+        if (changed) {
+            recomputeChangelogBounds();
+        }
+    }
+
+    private int computeEntryBodyHeight(ChangelogEntry entry, int contentW) {
+        int wrapW = Math.max(40, contentW - 10);
+        int bodyH = 4;
+        for (String itemKey : entry.noteKeys()) {
+            List<FormattedCharSequence> lines = font.split(Component.translatable(itemKey), wrapW);
+            bodyH += lines.size() * 10 + 2;
+        }
+        return bodyH + 2;
+    }
+
+    private static float easeInOutCubic(float t) {
+        t = Mth.clamp(t, 0.0f, 1.0f);
+        return t < 0.5f ? 4.0f * t * t * t : 1.0f - (float) Math.pow(-2.0f * t + 2.0f, 3.0f) / 2.0f;
+    }
+
+    private void recomputeChangelogBounds() {
+        if (this.font == null) {
+            changelogMaxScroll = 0;
+            return;
+        }
+        int contentW = Math.max(60, clipRight - clipLeft - 2);
+        int viewH = Math.max(16, clipBottom - clipTop);
+        int totalH = 0;
+        for (int i = 0; i < CHANGELOG_ENTRIES.size(); i++) {
+            ChangelogEntry entry = CHANGELOG_ENTRIES.get(i);
+            float eased = easeInOutCubic(changelogRawProgress[i]);
+            int fullBodyH = computeEntryBodyHeight(entry, contentW);
+            totalH += ENTRY_HEADER_H + Math.round(fullBodyH * eased);
+            if (i + 1 < CHANGELOG_ENTRIES.size()) {
+                totalH += ENTRY_GAP;
+            }
+        }
+        changelogMaxScroll = Math.max(0, totalH - viewH);
+        changelogScroll = Mth.clamp(changelogScroll, 0.0f, changelogMaxScroll);
+    }
+
+    private void renderChangelogPanel(
+            GuiGraphics gg,
+            int innerTop,
+            float animT,
+            int mouseX,
+            int mouseY,
+            float panelCenterX,
+            float panelCenterY,
+            float scaleX,
+            float scaleY
+    ) {
+        Component title = Component.translatable("ad_astranautics.alpha_notice.changelog_title");
+        gg.drawString(font, title, changelogLeft + 6, innerTop + 3, applyAlpha(0xFFD6F7FF, animT), false);
+
+        if (changelogMaxScroll > 0) {
+            Component hint = Component.literal("⇅");
+            int hx = changelogRight - 6 - font.width(hint);
+            gg.drawString(font, hint, hx, innerTop + 3, applyAlpha(0xFF7CF8FF, animT), false);
+        }
+
+        int sLeft = Math.round(panelCenterX + (clipLeft - panelW * 0.5f) * scaleX);
+        int sTop = Math.round(panelCenterY + (clipTop - panelH * 0.5f) * scaleY);
+        int sRight = Math.round(panelCenterX + (clipRight - panelW * 0.5f) * scaleX);
+        int sBottom = Math.round(panelCenterY + (clipBottom - panelH * 0.5f) * scaleY);
+
+        if (sRight > sLeft && sBottom > sTop) {
+            int contentW = Math.max(60, clipRight - clipLeft - 2);
+            int y = clipTop - Math.round(changelogScroll);
+            double lx = mouseX - panelLeft;
+            double ly = mouseY - panelTop;
+            boolean canHover = animT >= 0.99f && !closing && !draggingScrollbar
+                    && lx >= clipLeft && lx <= clipLeft + contentW && ly >= clipTop && ly <= clipBottom;
+
+            gg.enableScissor(sLeft, sTop, sRight, sBottom);
+            boolean scissorActive = true;
+            try {
+                for (int i = 0; i < CHANGELOG_ENTRIES.size(); i++) {
+                    ChangelogEntry entry = CHANGELOG_ENTRIES.get(i);
+                    float eased = easeInOutCubic(changelogRawProgress[i]);
+                    int fullBodyH = computeEntryBodyHeight(entry, contentW);
+                    int currentBodyH = Math.round(fullBodyH * eased);
+                    boolean hovered = canHover && ly >= y && ly < y + ENTRY_HEADER_H;
+                    boolean expanded = changelogExpanded[i];
+
+                    int headerBg = hovered
+                            ? 0x6A1B6E85
+                            : (expanded ? 0x48145468 : 0x320E3F4F);
+                    gg.fill(clipLeft, y, clipLeft + contentW, y + ENTRY_HEADER_H, applyAlpha(headerBg, animT));
+                    gg.fill(clipLeft, y + ENTRY_HEADER_H - 1, clipLeft + contentW, y + ENTRY_HEADER_H,
+                            applyAlpha(hovered ? 0x997CF8FF : (expanded ? 0x773CBAD8 : 0x443CBAD8), animT));
+
+                    int baseAccent = entry.latest() ? 0xFFFFE055 : 0xFF7CF8FF;
+                    int accentColor = applyAlpha(baseAccent, animT);
+                    gg.fill(clipLeft, y + 2, clipLeft + 2, y + ENTRY_HEADER_H - 2, accentColor);
+
+                    boolean unread = isEntryUnread(entry);
+                    int titleX = clipLeft + 6;
+                    if (unread) {
+                        AlphaNoticeTitleButtonHandler.renderUpdateDot(gg, clipLeft + 5, y + 5, animT);
+                        titleX = clipLeft + 13;
+                    }
+
+                    Component verComp = Component.translatable(entry.versionKey()).withStyle(ChatFormatting.BOLD);
+                    int verColor = hovered
+                            ? applyAlpha(entry.latest() ? 0xFFFFEE88 : 0xFFBDFBFF, animT)
+                            : accentColor;
+                    gg.drawString(font, verComp, titleX, y + 4, verColor, true);
+
+                    int arrowX = titleX + font.width(verComp) + 6;
+                    int arrowColor = applyAlpha(hovered ? 0xFFFFFFFF : (entry.latest() ? 0xEEFFE055 : 0xDD7CF8FF), animT);
+                    renderFlipArrow(gg, arrowX, y + 6, eased, arrowColor);
+
+                    Component dateComp = Component.translatable(entry.dateKey());
+                    float dateScale = 0.80f;
+                    int scaledDateW = Mth.ceil(font.width(dateComp) * dateScale);
+                    int dateRight = clipLeft + contentW - 4;
+                    int dateX = dateRight - scaledDateW;
+                    if (dateX > arrowX + 5) {
+                        int dateColor = applyAlpha(entry.latest() ? 0x9ADDC98A : 0x9082B2C2, animT);
+                        PoseStack pose = gg.pose();
+                        pose.pushPose();
+                        pose.translate(dateX, y + 4.8f, 0.0f);
+                        pose.scale(dateScale, dateScale, 1.0f);
+                        gg.drawString(font, dateComp, 0, 0, dateColor, false);
+                        pose.popPose();
+                    }
+
+                    int bodyTop = y + ENTRY_HEADER_H;
+                    if (currentBodyH > 0) {
+                        int bodyBottom = bodyTop + currentBodyH;
+                        gg.fill(clipLeft, bodyTop, clipLeft + contentW, bodyBottom,
+                                applyAlpha(0x1C0A303D, animT * eased));
+                        gg.fill(clipLeft, bodyTop, clipLeft + 1, Math.max(bodyTop + 1, bodyBottom - 1),
+                                applyAlpha(entry.latest() ? 0x66FFE055 : 0x553CBAD8, animT * eased));
+
+                        int bodySTop = Math.max(sTop, Math.round(panelCenterY + (bodyTop - panelH * 0.5f) * scaleY));
+                        int bodySBottom = Math.min(sBottom, Math.round(panelCenterY + (bodyBottom - panelH * 0.5f) * scaleY));
+                        if (bodySBottom > bodySTop) {
+                            gg.disableScissor();
+                            scissorActive = false;
+                            gg.enableScissor(sLeft, bodySTop, sRight, bodySBottom);
+                            scissorActive = true;
+
+                            float contentAlpha = animT * Mth.clamp((eased - 0.08f) / 0.92f, 0.0f, 1.0f);
+                            if (contentAlpha > 0.03f) {
+                                int slideY = Math.round((1.0f - eased) * -8.0f);
+                                int textY = bodyTop + 4 + slideY;
+                                int textColor = entry.latest()
+                                        ? applyAlpha(0xFFE4F8FD, contentAlpha)
+                                        : applyAlpha(0xFFBBDCE6, contentAlpha);
+                                int dotColor = entry.latest()
+                                        ? applyAlpha(0xFF6AEBFF, contentAlpha)
+                                        : applyAlpha(0xAA4BB4CC, contentAlpha);
+                                int wrapW = Math.max(40, contentW - 10);
+                                for (String itemKey : entry.noteKeys()) {
+                                    gg.fill(clipLeft + 4, textY + 3, clipLeft + 6, textY + 5, dotColor);
+                                    textY = drawWrapped(gg, Component.translatable(itemKey), clipLeft + 9, textY, wrapW, textColor, 10);
+                                    textY += 2;
+                                }
+                            }
+
+                            gg.disableScissor();
+                            scissorActive = false;
+                            gg.enableScissor(sLeft, sTop, sRight, sBottom);
+                            scissorActive = true;
+                        }
+                    }
+
+                    y = bodyTop + currentBodyH;
+                    if (i + 1 < CHANGELOG_ENTRIES.size()) {
+                        y += ENTRY_GAP;
+                    }
+                }
+            } finally {
+                if (scissorActive) {
+                    gg.disableScissor();
+                }
+            }
+        }
+
+        if (changelogMaxScroll > 0) {
+            int viewH = Math.max(16, clipBottom - clipTop);
+            int barX = changelogRight - 5;
+            gg.fill(barX, clipTop, barX + 3, clipBottom, applyAlpha(0x33104858, animT));
+            int thumbH = Math.max(16, Math.round(viewH * (viewH / (float) (viewH + changelogMaxScroll))));
+            int thumbTop = clipTop + Math.round((viewH - thumbH) * (changelogScroll / changelogMaxScroll));
+            double lx = mouseX - panelLeft;
+            double ly = mouseY - panelTop;
+            boolean hovered = draggingScrollbar || (lx >= changelogRight - 8 && lx <= changelogRight && ly >= thumbTop && ly <= thumbTop + thumbH);
+            int thumbColor = hovered ? applyAlpha(0xEE7CF8FF, animT) : applyAlpha(0xAA47CBE6, animT);
+            gg.fill(barX, thumbTop, barX + 3, thumbTop + thumbH, thumbColor);
+        }
+    }
+
+    private static void renderFlipArrow(GuiGraphics gg, int cx, int cy, float eased, int color) {
+        for (int dx = -2; dx <= 2; dx++) {
+            float downDy = 2 - Math.abs(dx);
+            float upDy = Math.abs(dx);
+            int dy = Math.round(Mth.lerp(eased, downDy, upDy));
+            gg.fill(cx + dx, cy + dy - 1, cx + dx + 1, cy + dy + 1, color);
+        }
     }
 
     private void renderAnimatedScanLines(GuiGraphics gg, long now, float animT) {

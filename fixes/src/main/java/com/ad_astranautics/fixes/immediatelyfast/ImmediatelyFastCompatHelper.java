@@ -1,5 +1,6 @@
 package com.ad_astranautics.fixes.immediatelyfast;
 
+import com.ad_astranautics.core.util.SafeLog;
 import com.mojang.logging.LogUtils;
 import net.createmod.catnip.render.PonderRenderTypes;
 import net.minecraft.client.renderer.RenderType;
@@ -9,7 +10,6 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
-import com.ad_astranautics.core.util.SafeLog;
 
 public final class ImmediatelyFastCompatHelper {
 

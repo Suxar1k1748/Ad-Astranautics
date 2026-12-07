@@ -22,7 +22,7 @@ public final class FlagWaypointEntry {
     public static final double LOCAL_OFFSET_Z = 0.5;
 
     private final UUID id;
-    private final ResourceKey<Level> storageDim;
+    private ResourceKey<Level> storageDim;
     private final BlockPos upperPos;
     @Nullable
     private UUID shipId;
@@ -81,6 +81,12 @@ public final class FlagWaypointEntry {
 
     public ResourceKey<Level> getStorageDim() {
         return storageDim;
+    }
+
+    public void setStorageDim(ResourceKey<Level> storageDim) {
+        if (storageDim != null) {
+            this.storageDim = storageDim;
+        }
     }
 
     public BlockPos getUpperPos() {

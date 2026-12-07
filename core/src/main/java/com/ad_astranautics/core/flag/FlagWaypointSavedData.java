@@ -79,6 +79,28 @@ public final class FlagWaypointSavedData extends SavedData {
         return id != null ? byId.get(id) : null;
     }
 
+    @Nullable
+    public FlagWaypointEntry getByShipAndPos(@Nullable UUID shipId, BlockPos upperPos) {
+        if (shipId == null) return null;
+        BlockPos immutable = upperPos.immutable();
+        for (FlagWaypointEntry entry : byId.values()) {
+            if (shipId.equals(entry.getShipId()) && immutable.equals(entry.getUpperPos())) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    public void updateStorageDim(FlagWaypointEntry entry, ResourceKey<Level> newStorageDim) {
+        if (entry == null || newStorageDim == null || newStorageDim.equals(entry.getStorageDim())) {
+            return;
+        }
+        byPos.remove(new FlagKey(entry.getStorageDim(), entry.getUpperPos()));
+        entry.setStorageDim(newStorageDim);
+        byPos.put(new FlagKey(newStorageDim, entry.getUpperPos()), entry.getId());
+        setDirty();
+    }
+
     public void put(FlagWaypointEntry entry) {
         putInternal(entry);
         setDirty();

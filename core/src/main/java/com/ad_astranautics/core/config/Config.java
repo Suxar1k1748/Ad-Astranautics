@@ -1,7 +1,9 @@
 package com.ad_astranautics.core.config;
 
+import com.ad_astranautics.core.notice.AlphaNoticeInfo;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import org.apache.commons.lang3.tuple.Pair;
+import org.jetbrains.annotations.Nullable;
 
 public class Config {
 
@@ -37,6 +39,7 @@ public class Config {
         public final ModConfigSpec.BooleanValue enableCustomSky;
         public final ModConfigSpec.BooleanValue useVanillaSunAndMoon;
         public final ModConfigSpec.BooleanValue alphaNoticeShown;
+        public final ModConfigSpec.ConfigValue<String> seenNoticeVersion;
 
         ClientConfig(ModConfigSpec.Builder builder) {
             builder.push("Visuals");
@@ -95,8 +98,11 @@ public class Config {
 
             builder.push("Notifications");
             alphaNoticeShown = builder
-                    .comment("Whether the early alpha hologram notice has been shown on startup")
+                    .comment("Whether the beta hologram notice has been shown on startup")
                     .define("alphaNoticeShown", false);
+            seenNoticeVersion = builder
+                    .comment("Last mod version acknowledged in Gloria's notification screen")
+                    .define("seenNoticeVersion", "");
             builder.pop();
         }
     }
@@ -267,9 +273,37 @@ public class Config {
         return CLIENT_SPEC.isLoaded() && CLIENT.alphaNoticeShown.get();
     }
 
+    public static String getSeenNoticeVersion() {
+        return CLIENT_SPEC.isLoaded() ? CLIENT.seenNoticeVersion.get() : "";
+    }
+
+    public static boolean hasUnseenNoticeVersion() {
+        return hasUnseenNoticeVersion(AlphaNoticeInfo.getCurrentModVersion());
+    }
+
+    public static boolean hasUnseenNoticeVersion(String currentVersion) {
+        return CLIENT_SPEC.isLoaded()
+                && (!CLIENT.alphaNoticeShown.get() || !currentVersion.equals(CLIENT.seenNoticeVersion.get()));
+    }
+
     public static void markAlphaNoticeShown() {
-        if (CLIENT_SPEC.isLoaded() && !CLIENT.alphaNoticeShown.get()) {
+        markAlphaNoticeShown(AlphaNoticeInfo.getCurrentModVersion());
+    }
+
+    public static void markAlphaNoticeShown(@Nullable String version) {
+        if (!CLIENT_SPEC.isLoaded()) {
+            return;
+        }
+        boolean changed = false;
+        if (!CLIENT.alphaNoticeShown.get()) {
             CLIENT.alphaNoticeShown.set(true);
+            changed = true;
+        }
+        if (version != null && !version.equals(CLIENT.seenNoticeVersion.get())) {
+            CLIENT.seenNoticeVersion.set(version);
+            changed = true;
+        }
+        if (changed) {
             CLIENT_SPEC.save();
         }
     }

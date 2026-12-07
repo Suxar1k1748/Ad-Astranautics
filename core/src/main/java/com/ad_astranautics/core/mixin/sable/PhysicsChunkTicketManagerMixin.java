@@ -1,6 +1,6 @@
 package com.ad_astranautics.core.mixin.sable;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import com.ad_astranautics.core.util.SpaceUtil;
 import dev.ryanhcode.sable.api.physics.PhysicsPipeline;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
@@ -25,14 +25,14 @@ public abstract class PhysicsChunkTicketManagerMixin {
     private static boolean ad_astranautics$isPlotOrShipSection(ServerLevel level, SectionPos sectionPos) {
         int cx = sectionPos.x();
         int cz = sectionPos.z();
-        if (ShipyardManager.isShipyardPlot(cx, cz)) {
+        if (PlotGridConstants.isPlotGridChunk(cx, cz)) {
             return true;
         }
         ServerSubLevelContainer container = ServerSubLevelContainer.getContainer(level);
         return container != null && container.getPlot(cx, cz) != null;
     }
 
-    // в пустом космосе нечего грузить, без этого Sable считает корабль выгруженым и морозит физику
+    // в пустом космосе нечего грузить, без этого Sable считает корабль выгруженным и морозит физику
     @Inject(method = "isChunkLoadedEnough", at = @At("HEAD"), cancellable = true)
     private static void ad_astranautics$spaceIsAlwaysLoaded(ServerLevel level, int x, int z, CallbackInfoReturnable<Boolean> cir) {
         if (SpaceUtil.isSpaceLevel(level)) {

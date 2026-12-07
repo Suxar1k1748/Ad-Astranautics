@@ -1,14 +1,18 @@
 package com.ad_astranautics.core.mixin.client;
 
 import com.ad_astranautics.core.client.ClientAtmosphereEvents;
+import com.ad_astranautics.core.client.ShipSeatCameraState;
+import com.ad_astranautics.core.util.SpaceUtil;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.ryanhcode.sable.api.sublevel.ClientSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.mixinterface.player_freezing.PlayerFreezeExtension;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.resources.ResourceKey;
@@ -17,9 +21,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import com.ad_astranautics.core.util.SpaceUtil;
-import dev.ryanhcode.sable.mixinterface.player_freezing.PlayerFreezeExtension;
-import net.minecraft.client.player.LocalPlayer;
 
 @Mixin(ClientPacketListener.class)
 public class ClientPacketListenerMixin {
@@ -34,8 +35,12 @@ public class ClientPacketListenerMixin {
         ResourceKey<Level> to = pPacket.commonPlayerSpawnInfo().dimension();
         boolean fromSpace = SpaceUtil.SPACE.equals(from);
         boolean toSpace = SpaceUtil.SPACE.equals(to);
-        // перелет в космос или обратно делаем бесщовным, без экрана загрузки
-        ClientAtmosphereEvents.isSeamlessTransition = !from.equals(to) && (fromSpace || toSpace);
+        // перелет в космос или обратно делаем бесшовным, без экрана загрузки и скачка камеры
+        boolean seamless = !from.equals(to) && (fromSpace || toSpace);
+        ClientAtmosphereEvents.isSeamlessTransition = seamless;
+        if (!from.equals(to)) {
+            ShipSeatCameraState.beginDimensionTransition();
+        }
     }
 
     // снимаем заморозку от sable, иначе после смены измерения игрок может остаться залоченным

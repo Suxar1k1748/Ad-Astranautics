@@ -1,6 +1,6 @@
 package com.ad_astranautics.core.mixin.sable;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
 import com.ad_astranautics.core.util.SpaceUtil;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -72,8 +72,8 @@ public abstract class SubLevelHoldingChunkMapMixin {
         if (holding == null) return;
         UUID uuid = holding.data().uuid();
         SubLevel live = this.container != null ? this.container.getSubLevel(uuid) : null;
-        if (live == null) live = ShipyardManager.getShip(uuid);
-        // даже removed корабль ещё держит плот в верфи
+        if (live == null && this.level != null) live = PlotLifecycleHelper.getShip(this.level.getServer(), uuid);
+        // даже removed корабль ещё держит плот
         if (live != null) {
             this.allHoldingSubLevels.remove(uuid);
             if (holding.pointer() != null && this.queuedDeletion != null) {

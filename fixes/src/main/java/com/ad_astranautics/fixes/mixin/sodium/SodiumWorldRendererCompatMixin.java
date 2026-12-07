@@ -17,7 +17,7 @@ public abstract class SodiumWorldRendererCompatMixin {
     @Shadow
     private ClientLevel level;
 
-    @Inject(method = "drawChunkLayer", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "drawChunkLayer", at = @At("HEAD"), cancellable = true, require = 0)
     private void ad_astranautics$skipEmptySpaceDrawChunkLayer(CallbackInfo ci) {
         if (SodiumCompatHelper.shouldCancelDrawChunkLayer(this, this.level)) {
             ci.cancel();
@@ -30,7 +30,8 @@ public abstract class SodiumWorldRendererCompatMixin {
                     value = "INVOKE",
                     target = "Lnet/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer;processChunkEvents()V",
                     shift = At.Shift.AFTER
-            )
+            ),
+            require = 0
     )
     private void ad_astranautics$beginSetupCameraCheck(CallbackInfo ci) {
         SodiumCompatHelper.beginSetupCameraCheck(
@@ -45,13 +46,14 @@ public abstract class SodiumWorldRendererCompatMixin {
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSectionManager;prepareFrame(Lorg/joml/Vector3dc;)V"
-            )
+            ),
+            require = 0
     )
     private void ad_astranautics$endSetupCameraCheck(CallbackInfo ci) {
         SodiumCompatHelper.endSetupCameraCheck();
     }
 
-    @Inject(method = "setupTerrain", at = @At("RETURN"))
+    @Inject(method = "setupTerrain", at = @At("RETURN"), require = 0)
     private void ad_astranautics$endSetupTerrain(CallbackInfo ci) {
         SodiumCompatHelper.endSetupTerrain();
     }

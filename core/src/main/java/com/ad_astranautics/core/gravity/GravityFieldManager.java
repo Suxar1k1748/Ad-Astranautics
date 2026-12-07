@@ -3,8 +3,8 @@ package com.ad_astranautics.core.gravity;
 import com.ad_astranautics.core.CorePhysicsBridge;
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.mixin.adastra.GravityNormalizerBlockEntityAccessor;
-import com.ad_astranautics.core.sable.shipyard.ShipyardConstants;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
+import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
 import com.ad_astranautics.core.util.PhysicsStaffTracker;
 import com.ad_astranautics.core.util.ShipFieldRegistry;
 import com.ad_astranautics.core.util.SpaceUtil;
@@ -19,6 +19,7 @@ import dev.ryanhcode.sable.sublevel.SubLevel;
 import earth.terrarium.adastra.api.systems.GravityApi;
 import earth.terrarium.adastra.common.blockentities.machines.GravityNormalizerBlockEntity;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -77,7 +78,7 @@ public class GravityFieldManager {
     }
 
     public static BlockPos toPlotPos(SubLevel sl, BlockPos localPos) {
-        if (ShipyardConstants.isPlotGridBlock(localPos.getX(), localPos.getZ())) {
+        if (PlotGridConstants.isPlotGridBlock(localPos.getX(), localPos.getZ())) {
             return localPos;
         }
         return sl.getPlot().getCenterBlock().offset(localPos.getX(), localPos.getY(), localPos.getZ());
@@ -101,16 +102,17 @@ public class GravityFieldManager {
     }
 
     public static GravityFieldResult getGravityFieldAt(Level level, Vec3 worldPos) {
-        // точка уже в координатах плота на верфи - сперва ищем поле прямо там
-        if (ShipyardConstants.isPlotGridBlock(worldPos.x, worldPos.z)) {
+        if (PlotGridConstants.isPlotGridBlock(worldPos.x, worldPos.z)) {
             BlockPos rawPlotPos = BlockPos.containing(worldPos);
-            SubLevel sub = ShipyardManager.resolveAnySubLevel(level, rawPlotPos);
+            SubLevel sub = Sable.HELPER.getContaining(level, (Vec3i) rawPlotPos);
+            if (sub == null && !level.isClientSide() && level.getServer() != null) {
+                sub = PlotLifecycleHelper.resolveSubLevel(level.getServer(), rawPlotPos);
+            }
             GravityNormalizerBlockEntity plotMatch = REGISTRY.findInPlot(
                     level, rawPlotPos, sub, GravityFieldManager::getDistributedBlocks);
             if (plotMatch != null) {
                 return new GravityFieldResult(plotMatch.targetGravity(), resolveDownDirection(sub), sub, true);
             }
-            // на плоту пусто, переводим в мировые координаты чтобы проверить внешние поля
             if (sub != null && !sub.isRemoved()) {
                 worldPos = sub.logicalPose().transformPosition(worldPos);
                 if (sub.getLevel() != null) {
@@ -164,7 +166,6 @@ public class GravityFieldManager {
         return fallbackGravity;
     }
 
-    // базовая гравитация оверворлда в Sable равна 11.0, остальные планеты масштабируем от нее
     public static Vector3d getBaseDimensionGravity(Level level, Vector3d dest) {
         if (SpaceUtil.isSpaceLevel(level)) {
             return dest.set(0.0, 0.0, 0.0);
@@ -187,7 +188,7 @@ public class GravityFieldManager {
         Level level = subLevel.getLevel();
         if (level == null || level.getServer() == null) return;
 
-        final GravityNormalizerBlockEntity[] found = new GravityNormalizerBlockEntity[3]; // 0=externalShip, 1=ground, 2=onBoard
+        final GravityNormalizerBlockEntity[] found = new GravityNormalizerBlockEntity[3];
         final ServerSubLevel[] foundExternalShip = new ServerSubLevel[1];
 
         BoundingBox3dc box = subLevel.boundingBox();
@@ -259,22 +260,18 @@ public class GravityFieldManager {
             targetAcceleration.set(resolveDownDirection(externalShip)).mul(11.0 * externalNormalizer.targetGravity());
         } else if (onBoardNormalizer != null) {
             if (baseDimensionGravity.lengthSquared() > 1e-4) {
-                // на планетах бортовой нормализатор меняет вес самого корабля
                 targetAcceleration.set(resolveDownDirection(subLevel)).mul(11.0 * onBoardNormalizer.targetGravity());
             } else {
-                // в космосе бортовая гравитация не толкает сам корабль, только экипаж внутри
                 targetAcceleration.zero();
             }
         } else {
             targetAcceleration.set(baseDimensionGravity);
         }
 
-        // компенсируем разницу между желаемой и базовой гравитацией через импульс
         Vector3d deltaA = targetAcceleration.sub(baseDimensionGravity, new Vector3d());
         if (deltaA.lengthSquared() > 1e-5) {
             double mass = subLevel.getMassTracker().getMass();
             Vector3d globalImpulse = deltaA.mul(mass * timeStep, new Vector3d());
-            // Rapier/Sable ждет импульс в локальных координатах корабля
             Vector3d localImpulse = subLevel.logicalPose().orientation().transformInverse(globalImpulse, new Vector3d());
 
             ForceGroup gravityGroup = ForceGroups.REGISTRY.get(Sable.sablePath("gravity"));

@@ -10,14 +10,17 @@ import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
+import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +31,7 @@ import java.util.UUID;
 public final class ShipSeatCameraState {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("AdAstranautics/SeatCamera");
+    private static final int TRANSITION_GRACE_TICKS = 40;
 
     public static boolean isSeatedOnShip = false;
     public static float localYaw = 0.0f;
@@ -44,6 +48,9 @@ public final class ShipSeatCameraState {
     private static int seatLookupDepth = 0;
     private static UUID boundSeatId = null;
     private static UUID boundShipId = null;
+    private static BlockPos boundPlotPos = null;
+    private static int transitionGraceTicks = 0;
+    private static Quaternionf lastWorldCameraRot = null;
 
     private ShipSeatCameraState() {}
 
@@ -67,6 +74,46 @@ public final class ShipSeatCameraState {
 
     public static boolean isShipOverviewType(CameraType type) {
         return type == SableCameraTypes.SUB_LEVEL_VIEW || type == SableCameraTypes.SUB_LEVEL_VIEW_UNLOCKED;
+    }
+
+    // сохраняем состояние кресла и камеры через respawn/пересборку ClientLevel при смене измерения
+    public static void beginDimensionTransition() {
+        if (isSeatedOnShip && boundShipId != null) {
+            transitionGraceTicks = TRANSITION_GRACE_TICKS;
+            prevLocalYaw = localYaw;
+            prevLocalPitch = localPitch;
+            prevUnlockedYaw = unlockedYaw;
+            prevUnlockedPitch = unlockedPitch;
+        }
+    }
+
+    public static boolean isSeatedInTransition() {
+        return isSeatedOnShip && transitionGraceTicks > 0 && boundShipId != null;
+    }
+
+    @Nullable
+    public static UUID getBoundShipId() {
+        return boundShipId;
+    }
+
+    @Nullable
+    public static BlockPos getBoundPlotPos() {
+        return boundPlotPos;
+    }
+
+    public static void recordLastWorldCameraRotation(Quaternionf rot) {
+        if (rot != null) {
+            if (lastWorldCameraRot == null) {
+                lastWorldCameraRot = new Quaternionf(rot);
+            } else {
+                lastWorldCameraRot.set(rot);
+            }
+        }
+    }
+
+    @Nullable
+    public static Quaternionf getLastWorldCameraRotation() {
+        return lastWorldCameraRot;
     }
 
     public static void syncCameraMode(ClientSubLevel clientShip) {
@@ -136,11 +183,6 @@ public final class ShipSeatCameraState {
 
     public static void syncPlayerWorldOrientation(LocalPlayer player) {
         if (player == null || boundShipId == null || player.level() == null) {
-            if (player != null) {
-                player.setYRot(localYaw);
-                player.setXRot(localPitch);
-                player.yHeadRot = localYaw;
-            }
             return;
         }
 
@@ -150,7 +192,7 @@ public final class ShipSeatCameraState {
             float[] global = computeWorldAngles(clientShip, localYaw, localPitch);
             setContinuousYaw(player, global[0]);
             player.setXRot(global[1]);
-        } else {
+        } else if (transitionGraceTicks <= 0) {
             setContinuousYaw(player, localYaw);
             player.setXRot(localPitch);
         }
@@ -173,8 +215,10 @@ public final class ShipSeatCameraState {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || !player.isAlive()) {
-            if (isSeatedOnShip) {
+            if (isSeatedOnShip && transitionGraceTicks <= 0) {
                 reset();
+            } else if (transitionGraceTicks > 0) {
+                transitionGraceTicks--;
             }
             return;
         }
@@ -182,35 +226,51 @@ public final class ShipSeatCameraState {
         Entity vehicle = player.getVehicle();
         if (vehicle instanceof ShipSeatExtension seat && seat.ad_astranautics$isBoundToShip()) {
             UUID shipUuid = seat.ad_astranautics$getShipUuid();
+            BlockPos seatPlotPos = seat.ad_astranautics$getPlotBlockPos();
             if (shipUuid == null) {
-                if (isSeatedOnShip) reset();
+                if (isSeatedOnShip && transitionGraceTicks <= 0) reset();
                 return;
             }
+            if (seatPlotPos != null && !seatPlotPos.equals(BlockPos.ZERO)) {
+                boundPlotPos = seatPlotPos;
+            }
 
-            if (!isSeatedOnShip || boundSeatId == null || !boundSeatId.equals(vehicle.getUUID())) {
+            boolean preservingSameShipAcrossTeleport = isSeatedOnShip
+                    && transitionGraceTicks > 0
+                    && shipUuid.equals(boundShipId);
+
+            if (preservingSameShipAcrossTeleport) {
+                // после телепорта на том же корабле сохраняем углы камеры
+                boundSeatId = vehicle.getUUID();
+                transitionGraceTicks = 0;
+            } else if (!isSeatedOnShip || boundSeatId == null || !boundSeatId.equals(vehicle.getUUID())) {
+                boolean switchingSameShip = isSeatedOnShip && shipUuid.equals(boundShipId);
                 isSeatedOnShip = true;
                 boundSeatId = vehicle.getUUID();
                 boundShipId = shipUuid;
+                transitionGraceTicks = 0;
 
-                SubLevelContainer container = SubLevelContainer.getContainer(player.level());
-                SubLevel ship = container != null ? ((SubLevelContainerBridge) container).ad_astranautics$getSubLevel(shipUuid) : null;
-                if (ship instanceof ClientSubLevel clientShip) {
-                    float[] local = transformAngles(
-                            new Quaterniond(clientShip.logicalPose().orientation()).invert(),
-                            player.getYRot(),
-                            player.getXRot()
-                    );
-                    localYaw = local[0];
-                    localPitch = local[1];
-                    prevLocalYaw = localYaw;
-                    prevLocalPitch = localPitch;
-                } else {
-                    localYaw = vehicle.getYRot();
-                    localPitch = 0.0f;
-                    prevLocalYaw = localYaw;
-                    prevLocalPitch = 0.0f;
+                if (!switchingSameShip) {
+                    SubLevelContainer container = SubLevelContainer.getContainer(player.level());
+                    SubLevel ship = container != null ? ((SubLevelContainerBridge) container).ad_astranautics$getSubLevel(shipUuid) : null;
+                    if (ship instanceof ClientSubLevel clientShip) {
+                        float[] local = transformAngles(
+                                new Quaterniond(clientShip.logicalPose().orientation()).invert(),
+                                player.getYRot(),
+                                player.getXRot()
+                        );
+                        localYaw = local[0];
+                        localPitch = local[1];
+                        prevLocalYaw = localYaw;
+                        prevLocalPitch = localPitch;
+                    } else {
+                        localYaw = vehicle.getYRot();
+                        localPitch = 0.0f;
+                        prevLocalYaw = localYaw;
+                        prevLocalPitch = 0.0f;
+                    }
+                    LOGGER.debug("[AdAstranautics] Mounted ship seat {}: initialized localYaw={}, localPitch={}", boundSeatId, localYaw, localPitch);
                 }
-                LOGGER.debug("[AdAstranautics] Mounted ship seat {}: initialized localYaw={}, localPitch={}", boundSeatId, localYaw, localPitch);
             }
 
             syncPlayerWorldOrientation(player);
@@ -218,7 +278,18 @@ public final class ShipSeatCameraState {
             player.xRotO = player.getXRot();
             player.yHeadRotO = player.yHeadRot;
         } else {
-            if (isSeatedOnShip) {
+            if (transitionGraceTicks > 0) {
+                if (player.isShiftKeyDown()) {
+                    transitionGraceTicks = 0;
+                    onDismount(player);
+                } else {
+                    transitionGraceTicks--;
+                    syncPlayerWorldOrientation(player);
+                    player.yRotO = player.getYRot();
+                    player.xRotO = player.getXRot();
+                    player.yHeadRotO = player.yHeadRot;
+                }
+            } else if (isSeatedOnShip) {
                 onDismount(player);
             }
         }
@@ -254,6 +325,9 @@ public final class ShipSeatCameraState {
         isSeatedOnShip = false;
         boundSeatId = null;
         boundShipId = null;
+        boundPlotPos = null;
+        transitionGraceTicks = 0;
+        lastWorldCameraRot = null;
         localYaw = 0.0f;
         localPitch = 0.0f;
         prevLocalYaw = 0.0f;
@@ -265,7 +339,7 @@ public final class ShipSeatCameraState {
         prevUnlockedPitch = 0.0f;
     }
 
-    @org.jetbrains.annotations.Nullable
+    @Nullable
     public static float[] getSeatLookAngles(Entity entity, float partialTicks) {
         if (entity instanceof LocalPlayer && isSeatedOnShip) {
             float pitch = Mth.lerp(partialTicks, prevLocalPitch, localPitch);

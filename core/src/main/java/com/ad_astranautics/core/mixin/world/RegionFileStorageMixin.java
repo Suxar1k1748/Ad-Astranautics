@@ -1,6 +1,5 @@
 package com.ad_astranautics.core.mixin.world;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
 import com.ad_astranautics.core.world.SpaceRegionCache;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.StreamTagVisitor;
@@ -35,14 +34,7 @@ public abstract class RegionFileStorageMixin {
     private boolean ad_astranautics$isNoDiskChunk(ChunkPos chunkPos) {
         if (this.info != null && this.info.dimension() != null) {
             ResourceLocation dim = this.info.dimension().location();
-            if ("ad_astranautics".equals(dim.getNamespace())) {
-                if ("space".equals(dim.getPath())) {
-                    return true;
-                }
-                if ("shipyard".equals(dim.getPath())) {
-                    return !ShipyardManager.isShipyardPlot(chunkPos.x, chunkPos.z);
-                }
-            }
+            return "ad_astranautics".equals(dim.getNamespace()) && "space".equals(dim.getPath());
         }
         return false;
     }
@@ -79,9 +71,6 @@ public abstract class RegionFileStorageMixin {
             if (!ad_astranautics$regionFileExists(regX, regZ)) {
                 ci.cancel();
             }
-        } else if (this.info != null && "shipyard".equals(this.info.dimension().location().getPath())) {
-            // Фантомные чанки за пределами плотов в верфи на диск не пишем
-            ci.cancel();
         } else {
             SpaceRegionCache.recordRegionExists(this.folder, regX, regZ);
         }

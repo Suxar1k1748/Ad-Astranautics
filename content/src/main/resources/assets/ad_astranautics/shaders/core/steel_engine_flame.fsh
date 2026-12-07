@@ -44,11 +44,25 @@ void main() {
 
     float steppedFlow = mix(flow, floor(flow * 6.0) / 6.0, 0.45);
 
-    vec3 colCore    = vec3(1.00, 0.97, 0.80);
-    vec3 colYellow  = vec3(1.00, 0.80, 0.22);
-    vec3 colOrange  = vec3(0.96, 0.44, 0.07);
-    vec3 colRed     = vec3(0.82, 0.16, 0.03);
-    vec3 colCrimson = vec3(0.46, 0.05, 0.02);
+    float cryoFactor = smoothstep(0.02, 0.14, vertexColor.b - vertexColor.r);
+
+    vec3 colCoreWarm    = vec3(1.00, 0.97, 0.80);
+    vec3 colYellowWarm  = vec3(1.00, 0.80, 0.22);
+    vec3 colOrangeWarm  = vec3(0.96, 0.44, 0.07);
+    vec3 colRedWarm     = vec3(0.82, 0.16, 0.03);
+    vec3 colCrimsonWarm = vec3(0.46, 0.05, 0.02);
+
+    vec3 colCoreCryo    = vec3(0.93, 0.99, 1.00);
+    vec3 colHighCryo    = vec3(0.58, 0.96, 1.00);
+    vec3 colMidCryo     = vec3(0.32, 0.89, 0.98);
+    vec3 colLowCryo     = vec3(0.18, 0.75, 0.96);
+    vec3 colTipCryo     = vec3(0.11, 0.56, 0.90);
+
+    vec3 colCore    = mix(colCoreWarm,    colCoreCryo, cryoFactor);
+    vec3 colYellow  = mix(colYellowWarm,  colHighCryo, cryoFactor);
+    vec3 colOrange  = mix(colOrangeWarm,  colMidCryo,  cryoFactor);
+    vec3 colRed     = mix(colRedWarm,     colLowCryo,  cryoFactor);
+    vec3 colCrimson = mix(colCrimsonWarm, colTipCryo,  cryoFactor);
 
     float heat = clamp(1.0 - v * 1.06 + (steppedFlow - 0.5) * 0.22 + (edgeCenter - 0.5) * 0.10, 0.0, 1.0);
 

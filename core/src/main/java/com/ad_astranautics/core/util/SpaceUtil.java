@@ -1,6 +1,6 @@
 package com.ad_astranautics.core.util;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardConstants;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import earth.terrarium.adastra.api.planets.PlanetApi;
 import net.minecraft.core.BlockPos;
@@ -22,7 +22,7 @@ public class SpaceUtil {
     public static final double SOFT_EDGE_DEPTH = 200_000.0;
 
     static {
-        double plotZone = ShipyardConstants.PLOT_ZONE_MIN_BLOCK;
+        double plotZone = PlotGridConstants.PLOT_ZONE_MIN_BLOCK;
         // тикеты чанков у края границы задевают еще ~20 чанков наружу
         if (SOFT_EDGE_START + SOFT_EDGE_DEPTH + 20 * 16 > plotZone) {
             throw new IllegalStateException("Soft edge of the world reaches Sable's plot zone at " + plotZone);

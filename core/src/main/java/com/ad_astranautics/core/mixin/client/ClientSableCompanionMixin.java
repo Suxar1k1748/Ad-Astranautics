@@ -13,9 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Помогает камерным миксинам Sable находить субуровень плота по мировому SeatEntity во время setup/zoom камеры.
- */
+// помогает камерным миксинам Sable находить плот по сиденью
 @Mixin(value = ActiveSableCompanion.class, remap = false)
 public abstract class ClientSableCompanionMixin {
 

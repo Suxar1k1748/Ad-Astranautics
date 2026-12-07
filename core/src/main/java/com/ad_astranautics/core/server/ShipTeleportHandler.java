@@ -115,7 +115,7 @@ public class ShipTeleportHandler {
                 }
             } else {
                 OrbitManager.Planet currentPlanet = OrbitManager.getPlanet(currentDim);
-                double exitHeight = currentPlanet != null ? currentPlanet.exitHeight : 2000.0;
+                double exitHeight = PlanetFrame.effectiveExitHeight(currentPlanet, level);
 
                 if (currentPlanet != null) {
                     if (cy >= exitHeight) {

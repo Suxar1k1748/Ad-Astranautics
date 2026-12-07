@@ -2,6 +2,7 @@ package com.ad_astranautics.core.mixin.sable;
 
 import com.ad_astranautics.core.sable.bridge.HeatMapManagerExtension;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.sublevel.plot.HeatDataChunkSection;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
 import dev.ryanhcode.sable.sublevel.plot.heat.HeatMapPropagationState;
@@ -119,5 +120,73 @@ public abstract class SubLevelHeatMapManagerMixin implements HeatMapManagerExten
         this.initialized = total > 0;
         this.splitComplete = true;
         this.state = HeatMapPropagationState.CLEARING;
+    }
+
+    @Override
+    public HeatMapSnapshot ad_astranautics$exportSnapshot() {
+        if (!this.initialized || this.solidCount <= 0) {
+            return null;
+        }
+        return new HeatMapSnapshot(
+                this.subLevelSplits,
+                this.floodfill,
+                this.removed,
+                this.newStarts,
+                this.splitIndexMap,
+                this.state,
+                this.initialized,
+                this.splitComplete,
+                this.solidCount
+        );
+    }
+
+    // При перелёте между измерениями копируем готовые heat-секции без повторного полного BFS по всем вокселям
+    @Override
+    public boolean ad_astranautics$copyFrom(ServerSubLevel sourceSub) {
+        if (sourceSub == null || !(sourceSub.getHeatMapManager() instanceof HeatMapManagerExtension srcExt)) {
+            return false;
+        }
+        HeatMapSnapshot src = srcExt.ad_astranautics$exportSnapshot();
+        if (src == null) {
+            return false;
+        }
+
+        ServerLevelPlot srcPlot = sourceSub.getPlot();
+        ServerLevelPlot destPlot = this.subLevel.getPlot();
+        if (srcPlot == null || destPlot == null) {
+            return false;
+        }
+
+        this.floodfill.clear();
+        this.floodfill.addAll(src.floodfill());
+        this.removed.clear();
+        this.removed.addAll(src.removed());
+        this.newStarts.clear();
+        this.newStarts.addAll(src.newStarts());
+        this.subLevelSplits.clear();
+        this.subLevelSplits.putAll(src.subLevelSplits());
+        this.splitIndexMap.clear();
+        this.splitIndexMap.addAll(src.splitIndexMap());
+        this.state = src.state();
+        this.initialized = src.initialized();
+        this.splitComplete = src.splitComplete();
+        this.solidCount = src.solidCount();
+
+        for (PlotChunkHolder srcHolder : srcPlot.getLoadedChunks()) {
+            if (srcHolder == null || srcHolder.getChunk() == null) continue;
+            LevelChunk srcChunk = srcHolder.getChunk();
+            PlotChunkHolder destHolder = destPlot.getChunkHolder(destPlot.toLocal(srcChunk.getPos()));
+            if (destHolder == null || destHolder.getChunk() == null) continue;
+            LevelChunk destChunk = destHolder.getChunk();
+            int minSec = Math.max(srcChunk.getMinSection(), destChunk.getMinSection());
+            int maxSec = Math.min(srcChunk.getMaxSection(), destChunk.getMaxSection());
+            for (int secY = minSec; secY < maxSec; secY++) {
+                HeatDataChunkSection heatSec = srcHolder.getHeatSection(secY);
+                if (heatSec != null) {
+                    destHolder.setHeatSection(secY, heatSec);
+                }
+            }
+        }
+        return true;
     }
 }

@@ -4,8 +4,9 @@ import com.ad_astranautics.core.network.PlanetFrameSyncPayload;
 import com.ad_astranautics.core.orbit.OrbitManager;
 import com.ad_astranautics.core.orbit.PlanetFrame;
 import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
 import com.ad_astranautics.core.sable.teleport.ShipDimensionTeleporter;
+import com.simibubi.create.content.contraptions.actors.seat.SeatEntity;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelHelper;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -23,7 +24,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import com.simibubi.create.content.contraptions.actors.seat.SeatEntity;
 
 public final class PlanetTransit {
 
@@ -61,12 +61,7 @@ public final class PlanetTransit {
         if (tracking == null && vehicle instanceof SeatEntity se) {
             UUID shipUuid = ((ShipSeatExtension) se).ad_astranautics$getShipUuid();
             if (shipUuid != null) {
-                for (ServerSubLevel ssl : ShipyardManager.getRegisteredShips()) {
-                    if (ssl.getUniqueId().equals(shipUuid) && !ssl.isRemoved()) {
-                        tracking = ssl;
-                        break;
-                    }
-                }
+                tracking = PlotLifecycleHelper.getShip(player.server, shipUuid);
             }
             if (tracking == null) {
                 tracking = ((ShipSeatExtension) se).ad_astranautics$getSubLevel();
@@ -172,7 +167,12 @@ public final class PlanetTransit {
                 PlanetFrame.clampToWorldBorder(faceU), PlanetFrame.clampToWorldBorder(faceV));
     }
 
+    // При входе в планету принимаем любую из 6 граней 3D-куба
     public static EntryPlan resolveEntryPlan(OrbitManager.Planet planet, Vec3 entryLocalPos, ServerPlayer pilot, ServerSubLevel ship) {
+        return resolveEntryPlan(planet, entryLocalPos, pilot, ship, null);
+    }
+
+    public static EntryPlan resolveEntryPlan(OrbitManager.Planet planet, Vec3 entryLocalPos, ServerPlayer pilot, ServerSubLevel ship, ServerLevel destLevel) {
         PlanetFrame.CubeFace enteredFace = PlanetFrame.CubeFace.detect(entryLocalPos);
         double[] uv = enteredFace.projectUV(entryLocalPos);
         double limit = PlanetFrame.maxFaceUV(planet);
@@ -181,11 +181,12 @@ public final class PlanetTransit {
 
         double[] target = resolveDepartureXZ(pilot, ship, planet,
                 PlanetFrame.clampToWorldBorder(faceU), PlanetFrame.clampToWorldBorder(faceV));
-        double targetY = PlanetFrame.planetArrivalY(planet, PlanetFrame.surfaceDistanceToCube(planet, entryLocalPos));
+        double targetY = PlanetFrame.planetArrivalY(planet, PlanetFrame.surfaceDistanceToCube(planet, entryLocalPos), destLevel);
         Quaterniond deltaRot = PlanetFrame.frameRotation(planet, enteredFace).invert(new Quaterniond());
         return new EntryPlan(enteredFace, faceU, faceV, target[0], targetY, target[1], deltaRot);
     }
 
+    // При выходе из планеты всегда выходим через верхнюю грань (CubeFace.TOP) 3D-планеты в космосе
     public static ExitPlan resolveExitPlan(OrbitManager.Planet planet, double refX, double refZ, ServerPlayer pilot, ServerSubLevel ship) {
         double safeX = safePlanetCoord(refX);
         double safeZ = safePlanetCoord(refZ);
@@ -202,9 +203,23 @@ public final class PlanetTransit {
             activeState = PlanetFrame.getShipState(ship, planet);
         }
 
-        PlanetFrame.CubeFace face = activeState.face();
-        double[] uv = PlanetFrame.resolveLiveFaceUV(planet, activeState, safeX, safeZ);
-        Vec3 spacePos = PlanetFrame.computeSpaceExitPos(planet, face, uv[0], uv[1], PlanetFrame.SPAWN_ALTITUDE_OFFSET);
+        PlanetFrame.CubeFace face = PlanetFrame.CubeFace.TOP;
+        double[] uv;
+        if (activeState.face() == PlanetFrame.CubeFace.TOP && activeState.hasAnchor()) {
+            uv = PlanetFrame.resolveLiveFaceUV(planet, activeState, safeX, safeZ);
+        } else {
+            double limit = PlanetFrame.maxFaceUV(planet);
+            uv = new double[] { PlanetFrame.foldToFaceRange(safeX, limit), PlanetFrame.foldToFaceRange(safeZ, limit) };
+        }
+        double shipClearance = 0.0;
+        if (ship != null && ship.getPlot() != null && ship.getPlot().getBoundingBox() != null) {
+            var bb = ship.getPlot().getBoundingBox();
+            double maxExtent = Math.max(bb.width(), Math.max(bb.height(), bb.length()));
+            if (Double.isFinite(maxExtent) && maxExtent > 0.0) {
+                shipClearance = Math.min(250.0, maxExtent * 0.5);
+            }
+        }
+        Vec3 spacePos = PlanetFrame.computeSpaceExitPos(planet, face, uv[0], uv[1], PlanetFrame.SPAWN_ALTITUDE_OFFSET + shipClearance);
         Quaterniond deltaRot = PlanetFrame.frameRotation(planet, face);
         PlanetFrame.FaceState nextState = activeState.withDeparture(face, uv[0], uv[1], safeX, safeZ, safeX, safeZ);
         return new ExitPlan(face, uv[0], uv[1], safeX, safeZ, spacePos, deltaRot, nextState);
@@ -252,7 +267,7 @@ public final class PlanetTransit {
         List<ServerPlayer> aboard = collectAboardWithTrigger(spaceLevel, ship, triggerPlayer);
         ServerPlayer pilot = pickTransitPilot(aboard, ship, triggerPlayer);
 
-        EntryPlan plan = resolveEntryPlan(planet, entryLocalPos, pilot, ship);
+        EntryPlan plan = resolveEntryPlan(planet, entryLocalPos, pilot, ship, destLevel);
         saveAndSyncShipFrame(ship, aboard, planet, true, plan, null, destLevel.getGameTime());
 
         Vector3d newCenter = new Vector3d(plan.targetX(), plan.targetY(), plan.targetZ());
@@ -301,7 +316,7 @@ public final class PlanetTransit {
     public static void warpSoloPlayerSpaceToPlanet(ServerPlayer player, ServerLevel destLevel, OrbitManager.Planet planet, Vec3 entryLocalPos) {
         if (player == null || destLevel == null || planet == null) return;
 
-        EntryPlan plan = resolveEntryPlan(planet, entryLocalPos, player, null);
+        EntryPlan plan = resolveEntryPlan(planet, entryLocalPos, player, null, destLevel);
         PlanetFrame.FaceState prev = PlanetFrame.getPlayerState(player, planet);
         PlanetFrame.setPlayerState(player, planet, prev.withArrival(plan.face(), plan.faceU(), plan.faceV(), plan.targetX(), plan.targetZ()));
         PlanetFrameSyncPayload.sendTo(player);

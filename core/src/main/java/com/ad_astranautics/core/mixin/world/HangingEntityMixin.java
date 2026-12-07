@@ -1,6 +1,6 @@
 package com.ad_astranautics.core.mixin.world;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -15,7 +15,7 @@ public abstract class HangingEntityMixin {
     private void ad_astranautics$syncOldPosOnShipPlot(CallbackInfo ci) {
         HangingEntity self = (HangingEntity) (Object) this;
         if (self.level() != null && self.level().isClientSide
-                && ShipyardManager.isShipyardPlotOrCoordinates(self.blockPosition())) {
+                && PlotGridConstants.isPlotGridBlock(self.blockPosition().getX(), self.blockPosition().getZ())) {
             self.setOldPosAndRot();
         }
     }

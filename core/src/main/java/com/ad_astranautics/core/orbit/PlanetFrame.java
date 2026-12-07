@@ -5,7 +5,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
@@ -19,7 +21,7 @@ public final class PlanetFrame {
     public static final String NBT_ROOT = "ad_astranautics.planetFrames";
     private static final ConcurrentHashMap<String, FaceState> CLIENT_STATES = new ConcurrentHashMap<>();
     private static volatile long clientTeleportMuteUntilMs = 0L;
-    public static final double SPAWN_ALTITUDE_OFFSET = 200.0;
+    public static final double SPAWN_ALTITUDE_OFFSET = 450.0;
     public static final double ENTRY_ALTITUDE_OFFSET = 140.0;
     public static final double SURFACE_VISUAL_START_Y = 480.0;
     public static final double SURFACE_VISUAL_CLOSE_ALTITUDE = 45.0;
@@ -214,7 +216,7 @@ public final class PlanetFrame {
         return Mth.clamp(coord, -limit, limit);
     }
 
-    // треугольная свертка: в пределах грани 1 к 1, а далекие координаты плавно заворачваются обратно
+    // треугольная свертка: в пределах грани 1 к 1, а далекие координаты плавно заворачиваются обратно
     public static double foldToFaceRange(double coord, double limit) {
         if (!Double.isFinite(coord) || limit <= 0.0) return 0.0;
         if (Math.abs(coord) <= limit) return coord;
@@ -285,14 +287,29 @@ public final class PlanetFrame {
         return Mth.lerp(t, ENTRY_ALTITUDE_OFFSET, SPAWN_ALTITUDE_OFFSET);
     }
 
+    public static double effectiveExitHeight(OrbitManager.Planet planet, @Nullable LevelHeightAccessor level) {
+        double base = resolvedVisualExitY(planet);
+        if (level != null) {
+            return Math.max(base, level.getMaxBuildHeight() + 256.0);
+        }
+        return base;
+    }
+
     // подбираем Y входа в измерении так, чтобы размер куба планеты совпал с космосом без скачка
     public static double planetArrivalY(OrbitManager.Planet planet, double entrySurfaceDist) {
+        return planetArrivalY(planet, entrySurfaceDist, null);
+    }
+
+    public static double planetArrivalY(OrbitManager.Planet planet, double entrySurfaceDist, @Nullable LevelHeightAccessor destLevel) {
         double entryY = resolvedVisualEntryY(planet);
-        if (!Double.isFinite(entrySurfaceDist)) return entryY;
+        if (!Double.isFinite(entrySurfaceDist)) {
+            return destLevel != null ? Math.max(entryY, destLevel.getMaxBuildHeight() + 128.0) : entryY;
+        }
         double d = Mth.clamp(entrySurfaceDist, SURFACE_VISUAL_CLOSE_ALTITUDE, ENTRY_ALTITUDE_OFFSET);
         double t = (d - SURFACE_VISUAL_CLOSE_ALTITUDE) / Math.max(1.0, ENTRY_ALTITUDE_OFFSET - SURFACE_VISUAL_CLOSE_ALTITUDE);
         double solvedY = Mth.lerp(t, SURFACE_VISUAL_START_Y, entryY);
-        return Mth.clamp(solvedY, Math.max(SURFACE_VISUAL_START_Y + 200.0, entryY - 120.0), entryY);
+        double clamped = Mth.clamp(solvedY, Math.max(SURFACE_VISUAL_START_Y + 200.0, entryY - 120.0), entryY);
+        return destLevel != null ? Math.max(clamped, destLevel.getMaxBuildHeight() + 128.0) : clamped;
     }
 
     public static Vector3d relativeCubeCenterInPlanetDim(OrbitManager.Planet planet, FaceState state, double camX, double camY, double camZ) {

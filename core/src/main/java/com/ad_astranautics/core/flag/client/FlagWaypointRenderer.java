@@ -4,8 +4,9 @@ import com.ad_astranautics.core.AdAstranauticsConstants;
 import com.ad_astranautics.core.flag.FlagWaypointEntry;
 import com.ad_astranautics.core.flag.FlagWaypointPresets;
 import com.ad_astranautics.core.flag.FlagWaypointView;
-import com.ad_astranautics.core.sable.bridge.SubLevelContainerBridge;
+import dev.ryanhcode.sable.api.sublevel.ClientSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.client.Minecraft;
@@ -66,9 +67,10 @@ public final class FlagWaypointRenderer {
 
         ResourceKey<Level> playerDim = level.dimension();
         Vec3 camPos = event.getCamera().getPosition();
+        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        ClientSubLevelContainer subContainer = SubLevelContainer.getContainer(level);
         Matrix4d modelView = new Matrix4d(event.getModelViewMatrix());
         Matrix4d proj = new Matrix4d(event.getProjectionMatrix());
-        SubLevelContainer container = SubLevelContainer.getContainer(level);
 
         List<ProjectedMarker> next = new ArrayList<>();
         Vector3d worldPos = new Vector3d();
@@ -78,7 +80,28 @@ public final class FlagWaypointRenderer {
             if (!playerDim.equals(view.dim())) continue;
             if (!FlagWaypointPresets.isEnabled(view.maxDistance())) continue;
 
-            resolveClientWorldPos(view, container, worldPos);
+            boolean resolvedLiveShipPos = false;
+            if (view.shipId() != null && subContainer != null) {
+                SubLevel sub = subContainer.getSubLevel(view.shipId());
+                if (sub instanceof ClientSubLevel clientSub && !clientSub.isRemoved()) {
+                    Pose3dc pose = clientSub.renderPose(partialTick);
+                    if (pose == null) {
+                        pose = clientSub.renderPose();
+                    }
+                    if (pose != null) {
+                        worldPos.set(
+                                view.upperPos().getX() + FlagWaypointEntry.LOCAL_OFFSET_X,
+                                view.upperPos().getY() + FlagWaypointEntry.LOCAL_OFFSET_Y,
+                                view.upperPos().getZ() + FlagWaypointEntry.LOCAL_OFFSET_Z
+                        );
+                        pose.transformPosition(worldPos);
+                        resolvedLiveShipPos = true;
+                    }
+                }
+            }
+            if (!resolvedLiveShipPos) {
+                worldPos.set(view.worldX(), view.worldY(), view.worldZ());
+            }
             double dx = worldPos.x - camPos.x;
             double dy = worldPos.y - camPos.y;
             double dz = worldPos.z - camPos.z;
@@ -110,7 +133,7 @@ public final class FlagWaypointRenderer {
     @SubscribeEvent
     public static void onRenderGuiPost(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.options.hideGui || mc.screen != null) return;
+        if (mc.level == null || mc.options.hideGui) return;
 
         List<ProjectedMarker> markers = frameMarkers;
         if (markers.isEmpty()) return;
@@ -166,21 +189,5 @@ public final class FlagWaypointRenderer {
 
             gg.pose().popPose();
         }
-    }
-
-    private static void resolveClientWorldPos(FlagWaypointView view, SubLevelContainer container, Vector3d out) {
-        if (view.shipId() != null && container instanceof SubLevelContainerBridge bridge) {
-            SubLevel subLevel = bridge.ad_astranautics$getSubLevel(view.shipId());
-            if (subLevel instanceof ClientSubLevel csl && !csl.isRemoved()) {
-                out.set(
-                        view.upperPos().getX() + FlagWaypointEntry.LOCAL_OFFSET_X,
-                        view.upperPos().getY() + FlagWaypointEntry.LOCAL_OFFSET_Y,
-                        view.upperPos().getZ() + FlagWaypointEntry.LOCAL_OFFSET_Z
-                );
-                csl.renderPose().transformPosition(out);
-                return;
-            }
-        }
-        out.set(view.worldX(), view.worldY(), view.worldZ());
     }
 }

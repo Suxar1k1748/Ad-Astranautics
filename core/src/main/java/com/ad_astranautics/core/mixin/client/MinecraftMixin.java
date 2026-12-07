@@ -15,7 +15,7 @@ import dev.ryanhcode.sable.mixinterface.player_freezing.PlayerFreezeExtension;
 @Mixin(Minecraft.class)
 public class MinecraftMixin {
 
-    // при бесщовном перелете handleRespawn открывает экран дважды, гасим оба вызова
+    // при бесшовном перелете handleRespawn открывает экран дважды, гасим оба вызова
     @Inject(method = "setScreen", at = @At("HEAD"), cancellable = true)
     private void ad_astranautics$cancelReceivingLevelScreen(Screen pScreen, CallbackInfo ci) {
         if (pScreen instanceof ReceivingLevelScreen) {

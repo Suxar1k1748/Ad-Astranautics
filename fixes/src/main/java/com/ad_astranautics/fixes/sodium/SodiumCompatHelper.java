@@ -1,6 +1,7 @@
 package com.ad_astranautics.fixes.sodium;
 
 import com.ad_astranautics.core.util.SpaceUtil;
+import com.ad_astranautics.fixes.CompatReflection;
 import com.mojang.logging.LogUtils;
 import dev.ryanhcode.sable.api.sublevel.ClientSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -36,6 +37,7 @@ public final class SodiumCompatHelper {
     private static MethodHandle needsUpdateHandle;
 
     private static java.lang.ref.WeakReference<ClientLevel> activeLevelRef = new java.lang.ref.WeakReference<>(null);
+    private static java.lang.ref.WeakReference<Object> activeWorldRendererRef = new java.lang.ref.WeakReference<>(null);
     private static boolean hasPrevCamera = false;
     private static double prevCamX;
     private static double prevCamY;
@@ -59,6 +61,9 @@ public final class SodiumCompatHelper {
     }
 
     public static boolean shouldCancelDrawChunkLayer(Object worldRenderer, ClientLevel level) {
+        if (worldRenderer != null) {
+            activeWorldRendererRef = new java.lang.ref.WeakReference<>(worldRenderer);
+        }
         if (level == null || !SpaceUtil.isSpaceLevel(level) || !hasNoSubLevels(level)) {
             return false;
         }
@@ -67,7 +72,19 @@ public final class SodiumCompatHelper {
         return safeGetTotalSections(rsm) == 0;
     }
 
+    public static int getActiveTotalSections() {
+        Object wr = activeWorldRendererRef.get();
+        if (wr == null) {
+            return -1;
+        }
+        Object rsm = getRenderSectionManager(wr);
+        return safeGetTotalSections(rsm);
+    }
+
     public static void beginSetupCameraCheck(Camera camera, ClientLevel level, Object worldRenderer) {
+        if (worldRenderer != null) {
+            activeWorldRendererRef = new java.lang.ref.WeakReference<>(worldRenderer);
+        }
         if (camera == null || level == null) {
             inCameraDirtyCheck = false;
             return;
@@ -202,10 +219,12 @@ public final class SodiumCompatHelper {
             if (initialized) return;
             try {
                 Class<?> rendererCls = Class.forName("net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer");
-                renderSectionManagerField = rendererCls.getDeclaredField("renderSectionManager");
-                renderSectionManagerField.setAccessible(true);
-
                 Class<?> rsmCls = Class.forName("net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager");
+                renderSectionManagerField = CompatReflection.findField(rendererCls, "renderSectionManager", rsmCls);
+                if (renderSectionManagerField == null) {
+                    throw new NoSuchFieldException("renderSectionManager");
+                }
+
                 MethodHandles.Lookup lookup = MethodHandles.publicLookup();
                 getTotalSectionsHandle = lookup.findVirtual(rsmCls, "getTotalSections", MethodType.methodType(int.class));
                 needsUpdateHandle = lookup.findVirtual(rsmCls, "needsUpdate", MethodType.methodType(boolean.class));

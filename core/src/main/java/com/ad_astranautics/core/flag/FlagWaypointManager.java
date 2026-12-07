@@ -1,8 +1,11 @@
 package com.ad_astranautics.core.flag;
 
+import com.ad_astranautics.core.AdAstranauticsMod;
 import com.ad_astranautics.core.network.FlagWaypointSyncS2CPayload;
 import com.ad_astranautics.core.network.OpenFlagWaypointS2CPayload;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
+import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
+import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -23,16 +26,13 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import com.ad_astranautics.core.AdAstranauticsMod;
-import com.ad_astranautics.core.sable.bridge.SubLevelContainerBridge;
-import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
-import java.nio.charset.StandardCharsets;
 
 public final class FlagWaypointManager {
 
@@ -43,7 +43,14 @@ public final class FlagWaypointManager {
         FlagBlockInfo inspect(ServerLevel level, BlockPos upperPos);
     }
 
-    private record LocationSnapshot(ResourceKey<Level> dim, double x, double y, double z, @Nullable UUID shipId) {}
+    private record LocationSnapshot(
+            ResourceKey<Level> dim,
+            double x,
+            double y,
+            double z,
+            @Nullable UUID shipId,
+            @Nullable ServerLevel storageLevel
+    ) {}
 
     @Nullable
     private static volatile ServerFlagLookup serverFlagLookup;
@@ -75,7 +82,13 @@ public final class FlagWaypointManager {
     ) {
         MinecraftServer server = player.server;
         FlagWaypointSavedData data = FlagWaypointSavedData.get(server);
-        FlagWaypointEntry existing = data.getByPos(storageLevel.dimension(), upperPos);
+        ServerSubLevel containingShip = Sable.HELPER.getContaining(storageLevel, upperPos) instanceof ServerSubLevel found && !found.isRemoved()
+                ? found
+                : null;
+        FlagWaypointEntry existing = findEntry(data, storageLevel, upperPos, containingShip);
+        if (existing != null && !storageLevel.dimension().equals(existing.getStorageDim())) {
+            data.updateStorageDim(existing, storageLevel.dimension());
+        }
 
         if (existing != null) {
             if (!canModify(player, existing.getOwnerId())) {
@@ -152,19 +165,28 @@ public final class FlagWaypointManager {
             return false;
         }
 
-        FlagBlockInfo info = inspectFlagBlock(storageLevel, upperPos);
-        if (storageLevel.isLoaded(upperPos) && !info.validFlag()) {
+        ServerLevel effectiveStorage = loc != null && loc.storageLevel() != null ? loc.storageLevel() : storageLevel;
+        FlagBlockInfo info = inspectFlagBlock(effectiveStorage, upperPos);
+        FlagWaypointSavedData data = FlagWaypointSavedData.get(server);
+        ServerSubLevel ship = loc != null && loc.shipId() != null ? PlotLifecycleHelper.getShip(server, loc.shipId()) : null;
+        FlagWaypointEntry existing = findEntry(data, effectiveStorage, upperPos, ship);
+        if (effectiveStorage.isLoaded(upperPos) && !info.validFlag()) {
             AdAstranauticsMod.LOGGER.warn(
                     "[FlagWaypoint] Rejected saveFromClient: invalid block at {} in {}",
-                    upperPos, storageDim.location()
+                    upperPos, effectiveStorage.dimension().location()
             );
-            FlagWaypointSavedData.get(server).removeByPos(storageDim, upperPos);
+            if (existing != null) {
+                data.removeById(existing.getId());
+            } else {
+                data.removeByPos(effectiveStorage.dimension(), upperPos);
+            }
             syncAllOnlinePlayers(server, true);
             return false;
         }
 
-        FlagWaypointSavedData data = FlagWaypointSavedData.get(server);
-        FlagWaypointEntry existing = data.getByPos(storageDim, upperPos);
+        if (existing != null && !effectiveStorage.dimension().equals(existing.getStorageDim())) {
+            data.updateStorageDim(existing, effectiveStorage.dimension());
+        }
         UUID ownerId = existing != null && existing.getOwnerId() != null
                 ? existing.getOwnerId()
                 : (info.ownerId() != null ? info.ownerId() : player.getUUID());
@@ -195,7 +217,7 @@ public final class FlagWaypointManager {
 
         if (!FlagWaypointPresets.isEnabled(normalizedDist)) {
             if (existing != null) {
-                data.removeByPos(storageDim, upperPos);
+                data.removeById(existing.getId());
                 syncAllOnlinePlayers(server, true);
             }
             return true;
@@ -205,7 +227,7 @@ public final class FlagWaypointManager {
         if (entry == null) {
             entry = new FlagWaypointEntry(
                     UUID.randomUUID(),
-                    storageDim,
+                    effectiveStorage.dimension(),
                     upperPos.immutable(),
                     loc.shipId(),
                     ownerId,
@@ -246,7 +268,17 @@ public final class FlagWaypointManager {
         if (!(level instanceof ServerLevel serverLevel)) return;
         MinecraftServer server = serverLevel.getServer();
         FlagWaypointSavedData data = FlagWaypointSavedData.get(server);
-        if (data.removeByPos(level.dimension(), upperPos) != null) {
+        boolean removed = data.removeByPos(level.dimension(), upperPos) != null;
+        if (!removed) {
+            ServerSubLevel ship = Sable.HELPER.getContaining(serverLevel, upperPos) instanceof ServerSubLevel found
+                    ? found
+                    : null;
+            FlagWaypointEntry byShip = ship != null ? data.getByShipAndPos(ship.getUniqueId(), upperPos) : null;
+            if (byShip != null) {
+                removed = data.removeById(byShip.getId()) != null;
+            }
+        }
+        if (removed) {
             syncAllOnlinePlayers(server, true);
         }
     }
@@ -323,22 +355,63 @@ public final class FlagWaypointManager {
     }
 
     public static void tick(MinecraftServer server) {
-        if (++tickCounter % 10 != 0) return;
-
+        tickCounter++;
         FlagWaypointSavedData data = FlagWaypointSavedData.get(server);
         if (data.allEntries().isEmpty()) return;
+
+        boolean hasMovingShip = false;
+        if (tickCounter % 2 == 0) {
+            for (FlagWaypointEntry entry : data.allEntries()) {
+                if (entry.getShipId() != null && entry.isEnabled()) {
+                    ServerSubLevel ship = PlotLifecycleHelper.getShip(server, entry.getShipId());
+                    if (ship != null && !ship.isRemoved() && ship.latestLinearVelocity.lengthSquared() > 1.0) {
+                        hasMovingShip = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if ((tickCounter % 10 != 0) && !(hasMovingShip && tickCounter % 2 == 0)) return;
 
         List<FlagWaypointEntry> toRemove = null;
         boolean anyChanged = false;
 
         for (FlagWaypointEntry entry : data.allEntries()) {
-            ServerLevel storageLevel = server.getLevel(entry.getStorageDim());
-            if (storageLevel != null && storageLevel.isLoaded(entry.getUpperPos())) {
-                FlagBlockInfo info = inspectFlagBlock(storageLevel, entry.getUpperPos());
-                if (!info.validFlag()) {
-                    if (toRemove == null) toRemove = new ArrayList<>();
-                    toRemove.add(entry);
-                    continue;
+            boolean isShipEntry = entry.getShipId() != null
+                    || PlotGridConstants.isPlotGridBlock(entry.getUpperPos().getX(), entry.getUpperPos().getZ());
+            ServerSubLevel liveShip = entry.getShipId() != null ? PlotLifecycleHelper.getShip(server, entry.getShipId()) : null;
+            if (liveShip == null && isShipEntry && entry.getShipId() == null) {
+                ServerLevel storageLevel = server.getLevel(entry.getStorageDim());
+                if (storageLevel != null && Sable.HELPER.getContaining(storageLevel, entry.getUpperPos()) instanceof ServerSubLevel found && !found.isRemoved()) {
+                    liveShip = found;
+                }
+            }
+
+            if (isShipEntry) {
+                // на планетах плот выгружается в Holding при отлете, не удаляем метку пока корабль не загружен
+                if (liveShip != null && !liveShip.isRemoved() && liveShip.getLevel() instanceof ServerLevel inspectLevel) {
+                    if (!inspectLevel.dimension().equals(entry.getStorageDim())) {
+                        data.updateStorageDim(entry, inspectLevel.dimension());
+                        anyChanged = true;
+                    }
+                    if (liveShip.getPlot() != null && inspectLevel.isLoaded(entry.getUpperPos())) {
+                        FlagBlockInfo info = inspectFlagBlock(inspectLevel, entry.getUpperPos());
+                        if (!info.validFlag()) {
+                            if (toRemove == null) toRemove = new ArrayList<>();
+                            toRemove.add(entry);
+                            continue;
+                        }
+                    }
+                }
+            } else {
+                ServerLevel inspectLevel = server.getLevel(entry.getStorageDim());
+                if (inspectLevel != null && inspectLevel.isLoaded(entry.getUpperPos())) {
+                    FlagBlockInfo info = inspectFlagBlock(inspectLevel, entry.getUpperPos());
+                    if (!info.validFlag()) {
+                        if (toRemove == null) toRemove = new ArrayList<>();
+                        toRemove.add(entry);
+                        continue;
+                    }
                 }
             }
             if (refreshEntry(server, entry)) {
@@ -395,6 +468,7 @@ public final class FlagWaypointManager {
         for (FlagWaypointView v : views) {
             h = 31 * h + Objects.hash(
                     v.id(),
+                    v.shipId(),
                     v.dim().location(),
                     Math.round(v.worldX() * 20.0),
                     Math.round(v.worldY() * 20.0),
@@ -419,6 +493,10 @@ public final class FlagWaypointManager {
         LocationSnapshot next = resolveLiveLocation(server, storageLevel, entry.getUpperPos(), entry.getShipId());
         if (next == null) return false;
 
+        if (next.storageLevel() != null && !next.storageLevel().dimension().equals(entry.getStorageDim())) {
+            FlagWaypointSavedData.get(server).updateStorageDim(entry, next.storageLevel().dimension());
+        }
+
         boolean dimChanged = !Objects.equals(entry.getCurrentDim(), next.dim());
         double dx = entry.getWorldX() - next.x();
         double dy = entry.getWorldY() - next.y();
@@ -435,24 +513,54 @@ public final class FlagWaypointManager {
     }
 
     @Nullable
+    private static FlagWaypointEntry findEntry(
+            FlagWaypointSavedData data,
+            @Nullable ServerLevel storageLevel,
+            BlockPos upperPos,
+            @Nullable ServerSubLevel ship
+    ) {
+        FlagWaypointEntry byPos = storageLevel != null ? data.getByPos(storageLevel.dimension(), upperPos) : null;
+        if (byPos != null) {
+            return byPos;
+        }
+        if (ship != null) {
+            return data.getByShipAndPos(ship.getUniqueId(), upperPos);
+        }
+        return null;
+    }
+
+    @Nullable
     private static LocationSnapshot resolveLiveLocation(
             MinecraftServer server,
             @Nullable ServerLevel storageLevel,
             BlockPos upperPos,
             @Nullable UUID cachedShipId
     ) {
-        ServerSubLevel ssl = findShipSubLevel(server, storageLevel, upperPos, cachedShipId);
-        if (ssl != null && !ssl.isRemoved() && ssl.getLevel() != null) {
-            Vector3d pos = new Vector3d(
+        ServerSubLevel ship = null;
+        if (storageLevel != null && Sable.HELPER.getContaining(storageLevel, upperPos) instanceof ServerSubLevel found && !found.isRemoved()) {
+            ship = found;
+        }
+        if (ship == null && cachedShipId != null) {
+            ship = PlotLifecycleHelper.getShip(server, cachedShipId);
+        }
+        if (ship == null && storageLevel == null && cachedShipId == null
+                && PlotGridConstants.isPlotGridBlock(upperPos.getX(), upperPos.getZ())) {
+            ship = PlotLifecycleHelper.resolveSubLevel(server, upperPos);
+        }
+
+        if (ship != null) {
+            ServerLevel liveStorage = ship.getLevel() instanceof ServerLevel sl ? sl : storageLevel;
+            ResourceKey<Level> dim = liveStorage != null ? liveStorage.dimension() : Level.OVERWORLD;
+            Vector3d worldPos = ship.logicalPose().transformPosition(new Vector3d(
                     upperPos.getX() + FlagWaypointEntry.LOCAL_OFFSET_X,
                     upperPos.getY() + FlagWaypointEntry.LOCAL_OFFSET_Y,
                     upperPos.getZ() + FlagWaypointEntry.LOCAL_OFFSET_Z
-            );
-            ssl.logicalPose().transformPosition(pos);
-            return new LocationSnapshot(ssl.getLevel().dimension(), pos.x, pos.y, pos.z, ssl.getUniqueId());
+            ));
+            return new LocationSnapshot(dim, worldPos.x, worldPos.y, worldPos.z, ship.getUniqueId(), liveStorage);
         }
 
-        if (cachedShipId != null || (storageLevel != null && ShipyardManager.isShipyardLevel(storageLevel))) {
+        if (PlotGridConstants.isPlotGridBlock(upperPos.getX(), upperPos.getZ())) {
+            // флаг на неактивном плоту, не возвращаем сырые 20M координаты сетки
             return null;
         }
 
@@ -462,52 +570,9 @@ public final class FlagWaypointManager {
                 upperPos.getX() + FlagWaypointEntry.LOCAL_OFFSET_X,
                 upperPos.getY() + FlagWaypointEntry.LOCAL_OFFSET_Y,
                 upperPos.getZ() + FlagWaypointEntry.LOCAL_OFFSET_Z,
-                null
+                null,
+                storageLevel
         );
-    }
-
-    @Nullable
-    private static ServerSubLevel findShipSubLevel(
-            MinecraftServer server,
-            @Nullable ServerLevel storageLevel,
-            BlockPos upperPos,
-            @Nullable UUID cachedShipId
-    ) {
-        if (cachedShipId != null) {
-            ServerSubLevel byId = ShipyardManager.getShip(cachedShipId);
-            if (byId != null && !byId.isRemoved()) {
-                return byId;
-            }
-            for (ServerLevel sl : server.getAllLevels()) {
-                ServerSubLevelContainer container =
-                        ServerSubLevelContainer.getContainer(sl);
-                if (container instanceof SubLevelContainerBridge bridge
-                        && bridge.ad_astranautics$getSubLevel(cachedShipId) instanceof ServerSubLevel found
-                        && !found.isRemoved()) {
-                    return found;
-                }
-            }
-        }
-
-        if (storageLevel != null && ShipyardManager.isShipyardLevel(storageLevel)) {
-            ServerSubLevel fromShipyard = ShipyardManager.getSubLevelForPlot(server, upperPos);
-            if (fromShipyard != null && !fromShipyard.isRemoved()) {
-                return fromShipyard;
-            }
-        }
-
-        if (storageLevel != null) {
-            ServerSubLevelContainer localContainer =
-                    ServerSubLevelContainer.getContainer(storageLevel);
-            if (localContainer != null) {
-                var plot = localContainer.getPlot(upperPos.getX() >> 4, upperPos.getZ() >> 4);
-                if (plot != null && plot.getSubLevel() instanceof ServerSubLevel ssl && !ssl.isRemoved()) {
-                    return ssl;
-                }
-            }
-        }
-
-        return ShipyardManager.getSubLevelForPlot(server, upperPos);
     }
 
     private static FlagBlockInfo inspectFlagBlock(ServerLevel storageLevel, BlockPos upperPos) {

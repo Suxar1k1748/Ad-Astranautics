@@ -1,7 +1,6 @@
 package com.ad_astranautics.core.mixin.sable;
 
-import com.ad_astranautics.core.sable.shipyard.ShipyardStructureSpawner;
-import com.ad_astranautics.core.sable.shipyard.SpaceBlockSpawner;
+import com.ad_astranautics.core.sable.plot.PlotStructureSpawner;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
@@ -19,7 +18,6 @@ import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -32,7 +30,6 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
 
 @Mixin(value = SableSpawnCommands.class, remap = false)
 public abstract class SableSpawnCommandsMixin {
@@ -40,7 +37,7 @@ public abstract class SableSpawnCommandsMixin {
     private static final SuggestionProvider<CommandSourceStack> SUGGEST_ALL_STRUCTURES = (ctx, builder) -> {
         ServerLevel level = ctx.getSource().getLevel();
         Set<ResourceLocation> ids = new LinkedHashSet<>();
-        ids.add(ShipyardStructureSpawner.AD_ASTRA_SPACE_STATION);
+        ids.add(PlotStructureSpawner.AD_ASTRA_SPACE_STATION);
         level.getStructureManager().listTemplates().forEach(ids::add);
 
         return SchematicLoader.getSchematics(ctx.getSource().getServer()).thenCompose(schematics -> {
@@ -101,42 +98,17 @@ public abstract class SableSpawnCommandsMixin {
                                 ))));
 
         LiteralArgumentBuilder<CommandSourceStack> stationCmd = Commands.literal("space_station")
-                .executes(ctx -> spawnById(ctx, ShipyardStructureSpawner.AD_ASTRA_SPACE_STATION, null))
+                .executes(ctx -> spawnById(ctx, PlotStructureSpawner.AD_ASTRA_SPACE_STATION, null))
                 .then(Commands.argument("name", StringArgumentType.string())
                         .executes(ctx -> spawnById(
                                 ctx,
-                                ShipyardStructureSpawner.AD_ASTRA_SPACE_STATION,
+                                PlotStructureSpawner.AD_ASTRA_SPACE_STATION,
                                 StringArgumentType.getString(ctx, "name")
                         )));
 
         parent.then(Commands.literal("spawn")
                 .then(structureCmd)
                 .then(stationCmd));
-    }
-
-    @Inject(method = "spawnBlock", at = @At("HEAD"), cancellable = true)
-    private static void ad_astranautics$spawnBlockInShipyard(
-            CommandContext<CommandSourceStack> ctx,
-            BlockState blockState,
-            String customName,
-            CallbackInfoReturnable<Integer> cir
-    ) {
-        CommandSourceStack source = ctx.getSource();
-        ServerLevel level = source.getLevel();
-        if (ShipyardManager.getShipyardLevel(level.getServer()) == null) {
-            return;
-        }
-        ServerSubLevel subLevel = SpaceBlockSpawner.spawnPhysicsBlock(level, source.getPosition(), blockState);
-        if (subLevel == null) {
-            source.sendFailure(Component.literal("Failed to spawn physical block"));
-            cir.setReturnValue(0);
-            return;
-        }
-        if (customName != null && !customName.isBlank()) {
-            subLevel.setName(customName);
-        }
-        source.sendSuccess(() -> Component.translatable("commands.sable.spawn.success", blockState.getBlock().getName()), true);
-        cir.setReturnValue(1);
     }
 
     @Inject(method = "executeSpawnSchematicCommand", at = @At("HEAD"), cancellable = true)
@@ -147,7 +119,7 @@ public abstract class SableSpawnCommandsMixin {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
         String name = StringArgumentType.getString(ctx, "name");
-        StructureTemplate template = ShipyardStructureSpawner.resolveByCommandName(level, name);
+        StructureTemplate template = PlotStructureSpawner.resolveByCommandName(level, name);
         if (template == null) {
             source.sendFailure(Component.translatable("commands.sable.place_schematic.failure"));
             cir.setReturnValue(0);
@@ -159,7 +131,7 @@ public abstract class SableSpawnCommandsMixin {
     private static int spawnById(CommandContext<CommandSourceStack> ctx, ResourceLocation id, String customName) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
-        StructureTemplate template = ShipyardStructureSpawner.resolveStructureTemplate(level, id);
+        StructureTemplate template = PlotStructureSpawner.resolveStructureTemplate(level, id);
         if (template == null) {
             source.sendFailure(Component.literal("Couldn't find structure: " + id));
             return 0;
@@ -174,7 +146,7 @@ public abstract class SableSpawnCommandsMixin {
             StructureTemplate template,
             String name
     ) {
-        ServerSubLevel subLevel = ShipyardStructureSpawner.spawnStructure(level, template, source.getPosition(), name);
+        ServerSubLevel subLevel = PlotStructureSpawner.spawnStructure(level, template, source.getPosition(), name);
         if (subLevel == null) {
             source.sendFailure(Component.literal("Failed to spawn physical structure '" + name + "'"));
             return 0;

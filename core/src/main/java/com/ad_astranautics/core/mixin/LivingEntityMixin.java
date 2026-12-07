@@ -25,7 +25,7 @@ public abstract class LivingEntityMixin {
 
     @Inject(method = "hurt", at = @At("HEAD"), cancellable = true)
     private void adAstranautics$cancelSpaceDamage(DamageSource source, float amount, CallbackInfoReturnable<Boolean> cir) {
-        LivingEntity living = (LivingEntity)(Object)this;
+        LivingEntity living = (LivingEntity) (Object) this;
         if (SpaceUtil.isSpaceLevel(living.level())) {
             // глушим только урон пустотой, /kill трогать нельзя
             if (source.is(DamageTypes.FELL_OUT_OF_WORLD)) {
@@ -36,10 +36,8 @@ public abstract class LivingEntityMixin {
         boolean isOxygenOrAmbientCold = source.is(ModDamageSources.OXYGEN)
                 || (source.is(DamageTypes.FREEZE) && !living.isInPowderSnow);
         if (isOxygenOrAmbientCold) {
-            // ad astra не видит распределители кислорода на верфи, страхуем сами
             SubLevelAccess sublevel = CorePhysicsBridge.getCachedSubLevel(living);
-            if (sublevel instanceof SubLevel
-                    && OxygenFieldManager.hasOxygenForEntity(living)) {
+            if (sublevel instanceof SubLevel && OxygenFieldManager.hasOxygenForEntity(living)) {
                 cir.setReturnValue(false);
             }
         }

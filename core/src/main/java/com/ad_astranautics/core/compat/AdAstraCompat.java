@@ -1,30 +1,30 @@
 package com.ad_astranautics.core.compat;
 
 import com.ad_astranautics.core.CorePhysicsBridge;
+import com.ad_astranautics.core.flag.AdAstraFlagSupport;
+import com.ad_astranautics.core.gravity.GravityFieldManager;
+import com.ad_astranautics.core.oxygen.OxygenFieldManager;
+import com.ad_astranautics.core.sable.plot.PlotGridConstants;
+import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.companion.SubLevelAccess;
+import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import earth.terrarium.adastra.api.events.AdAstraEvents;
 import earth.terrarium.adastra.api.systems.OxygenApi;
 import earth.terrarium.adastra.common.config.MachineConfig;
-import com.ad_astranautics.core.sable.shipyard.ShipyardManager;
-import dev.ryanhcode.sable.Sable;
-import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
-import com.ad_astranautics.core.gravity.GravityFieldManager;
-import com.ad_astranautics.core.oxygen.OxygenFieldManager;
-import com.ad_astranautics.core.sable.shipyard.ShipyardConstants;
 import org.jetbrains.annotations.Nullable;
 
 public class AdAstraCompat {
 
     public static void registerEvents() {
         MachineConfig.distributionRefreshRate = 60;
+        AdAstraFlagSupport.registerServerLookup();
 
         AdAstraEvents.EntityOxygenEvent.register((entity, hasOxygen) -> {
             if (hasOxygen) return true;
@@ -53,15 +53,13 @@ public class AdAstraCompat {
             return hasOxygen;
         });
 
-        AdAstraEvents.EntityGravityEvent.register((entity, gravity) -> {
-            return GravityFieldManager.getGravityForEntity(entity, gravity);
-        });
+        AdAstraEvents.EntityGravityEvent.register((entity, gravity) ->
+                GravityFieldManager.getGravityForEntity(entity, gravity));
 
         AdAstraEvents.AcidRainTickEvent.register((level, entity) -> {
             if (OxygenFieldManager.hasOxygenForEntity(entity)) {
                 return false;
             }
-            // ad astra не видит блоки на плотах верфи, поэтому крышу корабля над головой ищем сами
             return !isShelteredByShip(entity);
         });
     }
@@ -71,8 +69,7 @@ public class AdAstraCompat {
     public static boolean isShelteredByShip(Entity entity) {
         Level level = entity.level();
         Vec3 eye = entity.getEyePosition();
-        if (ShipyardConstants.isPlotGridBlock(eye.x, eye.z)) {
-            // в координатах сетки плотов на верфи укрытие искать бессмысленно
+        if (PlotGridConstants.isPlotGridBlock(eye.x, eye.z)) {
             return false;
         }
         BoundingBox3d column = new BoundingBox3d(eye.x - 0.5, eye.y, eye.z - 0.5, eye.x + 0.5, eye.y + SHELTER_REACH, eye.z + 0.5);
@@ -94,12 +91,6 @@ public class AdAstraCompat {
         Level subLevel = sl.getLevel();
         if (subLevel != null && subLevel.hasChunkAt(pos)) {
             return subLevel.getBlockState(pos);
-        }
-        if (subLevel instanceof ServerLevel serverLevel) {
-            ServerLevel shipyard = ShipyardManager.getShipyardLevel(serverLevel.getServer());
-            if (shipyard != null && shipyard.hasChunkAt(pos)) {
-                return shipyard.getBlockState(pos);
-            }
         }
         return null;
     }

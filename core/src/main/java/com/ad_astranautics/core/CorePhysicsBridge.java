@@ -7,7 +7,6 @@ import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.companion.SubLevelAccess;
 import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.sublevel.SubLevel;
-import earth.terrarium.adastra.common.config.MachineConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
@@ -25,7 +24,6 @@ import java.util.WeakHashMap;
 
 public class CorePhysicsBridge {
 
-    // LoadingModList нужен на ранней загрузке, пока ModList еще не готов
     public static boolean isModLoaded(String modId) {
         LoadingModList loadingMods = LoadingModList.get();
         if (loadingMods != null) {
@@ -41,16 +39,16 @@ public class CorePhysicsBridge {
 
     public static List<BlockPos> getEntityLocalBlocks(Entity entity, SubLevel sl) {
         AABB aabb = entity.getBoundingBox();
-        Vec3[] points = new Vec3[] {
-            aabb.getCenter(),
-            new Vec3(aabb.minX, aabb.minY, aabb.minZ),
-            new Vec3(aabb.minX, aabb.maxY, aabb.minZ),
-            new Vec3(aabb.maxX, aabb.minY, aabb.minZ),
-            new Vec3(aabb.maxX, aabb.maxY, aabb.minZ),
-            new Vec3(aabb.minX, aabb.minY, aabb.maxZ),
-            new Vec3(aabb.minX, aabb.maxY, aabb.maxZ),
-            new Vec3(aabb.maxX, aabb.minY, aabb.maxZ),
-            new Vec3(aabb.maxX, aabb.maxY, aabb.maxZ)
+        Vec3[] points = new Vec3[]{
+                aabb.getCenter(),
+                new Vec3(aabb.minX, aabb.minY, aabb.minZ),
+                new Vec3(aabb.minX, aabb.maxY, aabb.minZ),
+                new Vec3(aabb.maxX, aabb.minY, aabb.minZ),
+                new Vec3(aabb.maxX, aabb.maxY, aabb.minZ),
+                new Vec3(aabb.minX, aabb.minY, aabb.maxZ),
+                new Vec3(aabb.minX, aabb.maxY, aabb.maxZ),
+                new Vec3(aabb.maxX, aabb.minY, aabb.maxZ),
+                new Vec3(aabb.maxX, aabb.maxY, aabb.maxZ)
         };
         List<BlockPos> positions = new ArrayList<>(points.length);
         for (Vec3 pt : points) {
@@ -60,7 +58,6 @@ public class CorePhysicsBridge {
         return positions;
     }
 
-    // сколько тиков еще помним корабль после потери трекинга в sable, сглаживает прыжки и шаги через край
     private static final long SUBLEVEL_GRACE_TICKS = 10L;
     private static final double SUBLEVEL_GRACE_MARGIN = 2.0;
 
@@ -102,33 +99,22 @@ public class CorePhysicsBridge {
         return null;
     }
 
-    public record ActiveGravityResult(SubLevel sl, float gravity, Vector3d downDirection) {}
-
     public static Iterable<SubLevel> getNearbyShipsDynamically(Entity entity) {
-        int maxBlocks = MachineConfig.maxDistributionBlocks;
-        // радиус эквивалентной сферы по лимиту блоков из конфига плюс 5 блоков запаса
-        double maxRadius = Math.cbrt((3.0 * maxBlocks) / (4.0 * Math.PI)) + 5.0;
-
-        AABB expandedAABB = entity.getBoundingBox().inflate(maxRadius);
-        BoundingBox3d bounds = new BoundingBox3d(
-            expandedAABB.minX, expandedAABB.minY, expandedAABB.minZ,
-            expandedAABB.maxX, expandedAABB.maxY, expandedAABB.maxZ
-        );
-        return Sable.HELPER.getAllIntersecting(entity.level(), bounds);
+        AABB aabb = entity.getBoundingBox().inflate(1.5);
+        BoundingBox3d sableBox = new BoundingBox3d(aabb.minX, aabb.minY, aabb.minZ, aabb.maxX, aabb.maxY, aabb.maxZ);
+        return Sable.HELPER.getAllIntersecting(entity.level(), sableBox);
     }
 
+    public record ActiveGravityResult(float gravity, @Nullable Vector3d downDirection, @Nullable SubLevel sl) {}
+
     public static ActiveGravityResult getGravityForEntity(Entity entity) {
-        GravityFieldManager.GravityFieldResult field =
-            GravityFieldManager.getGravityFieldAt(entity.level(), entity.getEyePosition());
+        GravityFieldManager.GravityFieldResult field = GravityFieldManager.getGravityFieldAt(entity.level(), entity.getEyePosition());
         if (field.isArtificial()) {
-            return new ActiveGravityResult(field.sourceSubLevel(), field.multiplier(), field.downDirection());
+            return new ActiveGravityResult(field.multiplier(), field.downDirection(), field.sourceSubLevel());
         }
-        Vec3 feet = entity.position();
-        if (!feet.equals(entity.getEyePosition())) {
-            field = GravityFieldManager.getGravityFieldAt(entity.level(), feet);
-            if (field.isArtificial()) {
-                return new ActiveGravityResult(field.sourceSubLevel(), field.multiplier(), field.downDirection());
-            }
+        GravityFieldManager.GravityFieldResult feetField = GravityFieldManager.getGravityFieldAt(entity.level(), entity.position());
+        if (feetField.isArtificial()) {
+            return new ActiveGravityResult(feetField.multiplier(), feetField.downDirection(), feetField.sourceSubLevel());
         }
         return null;
     }

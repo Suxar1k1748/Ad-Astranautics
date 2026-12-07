@@ -1,9 +1,11 @@
 package com.ad_astranautics.core.space;
 
+import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.orbit.OrbitManager;
 import com.ad_astranautics.core.physics.SpacePhysicsManager;
-import com.ad_astranautics.core.util.SpaceUtil;
 import com.ad_astranautics.core.util.PhysicsStaffTracker;
+import com.ad_astranautics.core.util.ShipAerodynamics;
+import com.ad_astranautics.core.util.SpaceUtil;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import net.minecraft.server.MinecraftServer;
@@ -39,8 +41,29 @@ public final class DormantShips {
     private static final int SLEEP_AFTER_TICKS = 100;
     private static final double PLANET_AWAKE_DISTANCE = 30_000.0;
     private static final double EDGE_AWAKE_MARGIN = 20_000.0;
+    private static final double STOP_LIN_SPEED_SQ = 0.05 * 0.05;
+    private static final double STOP_ANG_SPEED_SQ = 0.002 * 0.002;
+    private static final int POSE_SYNC_INTERVAL_TICKS = 1;
 
-    private record Sleep(Vector3d lin, Vector3d ang, Vector3d pos, Quaterniond rot, long since) {}
+    private static final class Sleep {
+        final Vector3d lin;
+        final Vector3d ang;
+        final Vector3d pos;
+        final Quaterniond rot;
+        final double mass;
+        long lastTick;
+        long lastPoseSyncTick;
+
+        Sleep(Vector3d lin, Vector3d ang, Vector3d pos, Quaterniond rot, double mass, long now) {
+            this.lin = lin;
+            this.ang = ang;
+            this.pos = pos;
+            this.rot = rot;
+            this.mass = mass;
+            this.lastTick = now;
+            this.lastPoseSyncTick = now;
+        }
+    }
 
     private static final Map<UUID, Sleep> DORMANT = new HashMap<>();
     private static final Map<UUID, Long> LONELY_SINCE = new HashMap<>();
@@ -64,8 +87,12 @@ public final class DormantShips {
             UUID id = ssl.getUniqueId();
             Sleep sleep = DORMANT.get(id);
             if (sleep != null) {
-                Vector3d predicted = predictedPosition(ssl, sleep, now);
-                if (mustBeAwake(space, ssl, predicted)) wake(ssl, sleep, now);
+                advanceSleep(ssl, sleep, now);
+                if (mustBeAwake(space, ssl, sleep.pos)) {
+                    wake(ssl, sleep, now);
+                } else if (now - sleep.lastPoseSyncTick >= POSE_SYNC_INTERVAL_TICKS) {
+                    syncDormantPose(ssl, sleep, now);
+                }
                 continue;
             }
             if (mustBeAwake(space, ssl, ssl.logicalPose().position())
@@ -112,51 +139,114 @@ public final class DormantShips {
         return false;
     }
 
-    // ограничиваем расчетный дрейф серединой буфера мягкой границы
-    private static Vector3d predictedPosition(ServerSubLevel ssl, Sleep s, long now) {
-        double t = Math.max(0.0, (now - s.since) / 20.0);
-        Vector3d p = new Vector3d(s.lin).mul(t).add(s.pos);
-        double far = SpaceUtil.SOFT_EDGE_START + SpaceUtil.SOFT_EDGE_DEPTH * 0.5;
-        p.set(Math.max(-far, Math.min(far, p.x)), Math.max(-far, Math.min(far, p.y)), Math.max(-far, Math.min(far, p.z)));
-        return p;
+    // применяем затухание и двигаем спящий плот без Rapier, чтобы метки не замирали и корабль останавливался
+    private static void advanceSleep(ServerSubLevel ssl, Sleep s, long now) {
+        long elapsedTicks = now - s.lastTick;
+        if (elapsedTicks <= 0L) {
+            return;
+        }
+        s.lastTick = now;
+
+        double dt = Math.min(0.5, elapsedTicks / 20.0);
+        double speedSq = s.lin.lengthSquared();
+        if (speedSq > STOP_LIN_SPEED_SQ) {
+            double speed = Math.sqrt(speedSq);
+            double decelFraction = ShipAerodynamics.computeSpaceLinearDecelFraction(speed, s.mass, dt);
+            if (decelFraction > 0.0) {
+                s.lin.mul(Math.max(0.0, 1.0 - decelFraction));
+            }
+            if (s.lin.lengthSquared() <= STOP_LIN_SPEED_SQ) {
+                s.lin.zero();
+            } else {
+                s.pos.fma(dt, s.lin);
+                double far = SpaceUtil.SOFT_EDGE_START + SpaceUtil.SOFT_EDGE_DEPTH * 0.5;
+                s.pos.set(
+                        Math.max(-far, Math.min(far, s.pos.x)),
+                        Math.max(-far, Math.min(far, s.pos.y)),
+                        Math.max(-far, Math.min(far, s.pos.z))
+                );
+            }
+        } else if (speedSq > 0.0) {
+            s.lin.zero();
+        }
+
+        double angSq = s.ang.lengthSquared();
+        if (angSq > STOP_ANG_SPEED_SQ) {
+            double refMass = Math.max(1.0, Config.getEngineReferenceMass());
+            double massRatio = refMass / Math.max(1.0, s.mass);
+            double massExponent = Config.getSpaceDragMassExponent();
+            double angularMassFactor = (massExponent > 0.0)
+                    ? Math.clamp(Math.pow(massRatio, massExponent * 0.5), 0.15, 2.0)
+                    : 1.0;
+            double angularDamping = Math.max(Config.getSpaceAngularDamping(), 0.22) * angularMassFactor;
+            if (angularDamping > 0.0) {
+                double ka = -Math.expm1(-angularDamping * dt);
+                s.ang.mul(Math.max(0.0, 1.0 - ka));
+            }
+            double w = s.ang.length();
+            if (w * w <= STOP_ANG_SPEED_SQ) {
+                s.ang.zero();
+            } else if (w > 1e-6) {
+                new Quaterniond().fromAxisAngleRad(s.ang.x / w, s.ang.y / w, s.ang.z / w, w * dt).mul(s.rot, s.rot);
+                s.rot.normalize();
+            }
+        } else if (angSq > 0.0) {
+            s.ang.zero();
+        }
+    }
+
+    private static void syncDormantPose(ServerSubLevel ssl, Sleep s, long now) {
+        s.lastPoseSyncTick = now;
+        if (ssl.logicalPose().position().distanceSquared(s.pos) < 1e-4
+                && ssl.latestLinearVelocity.lengthSquared() < 1e-6) {
+            return;
+        }
+        ssl.logicalPose().position().set(s.pos);
+        ssl.logicalPose().orientation().set(s.rot);
+        ssl.updateLastPose();
+        ssl.lastNetworkedPose().set((Pose3dc) ssl.logicalPose());
+        ssl.latestLinearVelocity.set(s.lin);
+        ssl.latestAngularVelocity.set(s.ang);
+        if (now % 5 == 0) {
+            ssl.updateBoundingBox();
+            ssl.forceUpdateGlobalBounds();
+        }
     }
 
     private static void sleep(ServerSubLevel ssl, long now) {
-        Vector3d lin = new Vector3d(ssl.latestLinearVelocity);
-        Vector3d ang = new Vector3d(ssl.latestAngularVelocity);
-        DORMANT.put(ssl.getUniqueId(), new Sleep(lin, ang, new Vector3d(ssl.logicalPose().position()),
-                new Quaterniond(ssl.logicalPose().orientation()), now));
+        Vector3d lin = SpacePhysicsManager.getInstance().getLinearVelocity(ssl);
+        Vector3d ang = SpacePhysicsManager.getInstance().getAngularVelocity(ssl);
+        double mass = Config.getEngineReferenceMass();
+        if (ssl.getMassTracker() != null && ssl.getMassTracker().getMass() > 0.0) {
+            mass = ssl.getMassTracker().getMass();
+        }
+        DORMANT.put(ssl.getUniqueId(), new Sleep(
+                lin,
+                ang,
+                new Vector3d(ssl.logicalPose().position()),
+                new Quaterniond(ssl.logicalPose().orientation()),
+                mass,
+                now
+        ));
         LONELY_SINCE.remove(ssl.getUniqueId());
         SpacePhysicsManager.getInstance().setVelocities(ssl, new Vector3d(), new Vector3d());
         LOGGER.debug("[Dormant] ship {} sleeps (drift {} b/s)", ssl.getUniqueId(), Math.round(lin.length()));
     }
 
-    private static Quaterniond rotationAt(Sleep s, long now) {
-        double t = (now - s.since) / 20.0;
-        Quaterniond rot = new Quaterniond(s.rot);
-        double w = s.ang.length();
-        if (w > 1e-6) {
-            new Quaterniond().fromAxisAngleRad(s.ang.x / w, s.ang.y / w, s.ang.z / w, w * t).mul(rot, rot);
-            rot.normalize();
-        }
-        return rot;
-    }
-
     private static void wake(ServerSubLevel ssl, Sleep s, long now) {
         DORMANT.remove(ssl.getUniqueId());
-        double t = (now - s.since) / 20.0;
-        Vector3d pos = predictedPosition(ssl, s, now);
-        Quaterniond rot = rotationAt(s, now);
-        ssl.logicalPose().position().set(pos);
-        ssl.logicalPose().orientation().set(rot);
+        advanceSleep(ssl, s, now);
+        ssl.logicalPose().position().set(s.pos);
+        ssl.logicalPose().orientation().set(s.rot);
         ssl.updateLastPose();
         ssl.lastNetworkedPose().set((Pose3dc) ssl.logicalPose());
         ssl.updateBoundingBox();
         ssl.forceUpdateGlobalBounds();
-        SpacePhysicsManager.getInstance().teleportShip(ssl, pos, rot);
+        SpacePhysicsManager.getInstance().teleportShip(ssl, s.pos, s.rot);
         SpacePhysicsManager.getInstance().setVelocities(ssl, s.lin, s.ang);
-        ssl.setLastNetworkedStopped(false);
-        LOGGER.debug("[Dormant] ship {} wakes after {} s, drifted {} blocks", ssl.getUniqueId(), Math.round(t), Math.round(s.lin.length() * t));
+        ssl.setLastNetworkedStopped(s.lin.lengthSquared() <= 1e-6 && s.ang.lengthSquared() <= 1e-6);
+        LOGGER.debug("[Dormant] ship {} wakes at ({}, {}, {}), vel {} b/s",
+                ssl.getUniqueId(), Math.round(s.pos.x), Math.round(s.pos.y), Math.round(s.pos.z), Math.round(s.lin.length()));
     }
 
     public static void wakeAll(MinecraftServer server) {
