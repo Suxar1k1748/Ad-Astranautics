@@ -1,5 +1,6 @@
 package com.ad_astranautics.core.sable.plot;
 
+import com.ad_astranautics.core.orbit.OrbitalMechanics;
 import com.ad_astranautics.core.physics.SpacePhysicsManager;
 import com.ad_astranautics.core.util.SpaceUtil;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
@@ -19,7 +20,6 @@ import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -38,6 +38,9 @@ public class SpaceShipSavedData extends SavedData {
         public double linVx, linVy, linVz;
         public double angVx, angVy, angVz;
         public int plotX, plotZ;
+        public String orbitPlanet;
+        public double orbitOffX, orbitOffY, orbitOffZ;
+        public boolean orbitExplicit;
 
         public SpaceShipRecord(UUID uuid) {
             this.uuid = uuid;
@@ -66,6 +69,13 @@ public class SpaceShipSavedData extends SavedData {
             tag.putDouble("angVz", this.angVz);
             tag.putInt("plotX", this.plotX);
             tag.putInt("plotZ", this.plotZ);
+            if (this.orbitPlanet != null && !this.orbitPlanet.isEmpty()) {
+                tag.putString("orbitPlanet", this.orbitPlanet);
+                tag.putDouble("orbitOffX", this.orbitOffX);
+                tag.putDouble("orbitOffY", this.orbitOffY);
+                tag.putDouble("orbitOffZ", this.orbitOffZ);
+                tag.putBoolean("orbitExplicit", this.orbitExplicit);
+            }
             return tag;
         }
 
@@ -90,11 +100,19 @@ public class SpaceShipSavedData extends SavedData {
             rec.angVz = tag.getDouble("angVz");
             rec.plotX = tag.getInt("plotX");
             rec.plotZ = tag.getInt("plotZ");
+            if (tag.contains("orbitPlanet")) {
+                rec.orbitPlanet = tag.getString("orbitPlanet");
+                rec.orbitOffX = tag.getDouble("orbitOffX");
+                rec.orbitOffY = tag.getDouble("orbitOffY");
+                rec.orbitOffZ = tag.getDouble("orbitOffZ");
+                rec.orbitExplicit = tag.getBoolean("orbitExplicit");
+            }
             return rec;
         }
     }
 
     private final Map<UUID, SpaceShipRecord> records = new ConcurrentHashMap<>();
+    private final transient Set<UUID> persistentEnsured = ConcurrentHashMap.newKeySet();
 
     public SpaceShipSavedData() {}
 
@@ -130,17 +148,16 @@ public class SpaceShipSavedData extends SavedData {
         ServerSubLevelContainer container = ServerSubLevelContainer.getContainer(spaceLevel);
         if (container == null) return;
         boolean changed = false;
-        Set<UUID> activeIds = new HashSet<>();
         for (ServerSubLevel ssl : container.getAllSubLevels()) {
             if (ssl != null && !ssl.isRemoved()) {
-                activeIds.add(ssl.getUniqueId());
+                // вешаем постоянный тикет на каждый плот в космосе, даже если его создал другой мод или команда
+                if (this.persistentEnsured.add(ssl.getUniqueId())) {
+                    SpaceSubLevelTickets.ensurePersistent(spaceLevel, ssl);
+                }
                 if (updateRecord(ssl)) {
                     changed = true;
                 }
             }
-        }
-        if (this.records.keySet().retainAll(activeIds)) {
-            changed = true;
         }
         if (changed) {
             this.setDirty();
@@ -149,6 +166,11 @@ public class SpaceShipSavedData extends SavedData {
 
     public boolean hasRecord(UUID shipId) {
         return shipId != null && this.records.containsKey(shipId);
+    }
+
+    @org.jetbrains.annotations.Nullable
+    public SpaceShipRecord getRecord(@org.jetbrains.annotations.Nullable UUID shipId) {
+        return shipId != null ? this.records.get(shipId) : null;
     }
 
     public int getRecordCount() {
@@ -212,10 +234,21 @@ public class SpaceShipSavedData extends SavedData {
                 rec.angVz = angV.z;
             }
         }
+        OrbitalMechanics.OrbitLock lock = OrbitalMechanics.getLock(id);
+        if (lock != null) {
+            rec.orbitPlanet = lock.planetName();
+            rec.orbitOffX = lock.offsetX();
+            rec.orbitOffY = lock.offsetY();
+            rec.orbitOffZ = lock.offsetZ();
+            rec.orbitExplicit = lock.explicitStation();
+        } else {
+            rec.orbitPlanet = null;
+        }
         return true;
     }
 
     public void removeShip(UUID uuid) {
+        this.persistentEnsured.remove(uuid);
         if (this.records.remove(uuid) != null) {
             this.setDirty();
         }
@@ -232,6 +265,16 @@ public class SpaceShipSavedData extends SavedData {
             PlotLightingHelper.registerHoldersInChunkMap(spaceLevel, existing.getPlot());
             SpaceShipRecord rec = this.records.get(existing.getUniqueId());
             if (rec != null) {
+                if (rec.orbitPlanet != null && !rec.orbitPlanet.isEmpty()) {
+                    OrbitalMechanics.restoreLock(
+                            existing.getUniqueId(),
+                            rec.orbitPlanet,
+                            rec.orbitOffX,
+                            rec.orbitOffY,
+                            rec.orbitOffZ,
+                            rec.orbitExplicit
+                    );
+                }
                 Vector3d curLin = SpacePhysicsManager.getInstance().getLinearVelocity(existing);
                 Vector3d curAng = SpacePhysicsManager.getInstance().getAngularVelocity(existing);
                 Vector3d savedLin = new Vector3d(rec.linVx, rec.linVy, rec.linVz);

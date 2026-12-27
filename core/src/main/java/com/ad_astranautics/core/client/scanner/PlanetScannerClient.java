@@ -382,7 +382,8 @@ public final class PlanetScannerClient {
                 if ("earth".equals(hostPlanet.name) && "moon".equals(orbitPlanet.name)) {
                     double altDist = PlanetFrame.surfaceVisualAltitudeOffset(hostPlanet, camPos.y);
                     float orbitalVis = PlanetFrame.celestialVisibilityForAltitude("moon", hostPlanet, altDist);
-                    float diurnalT = Mth.clamp((float) ((camPos.y - 1600.0) / 800.0), 0.0f, 1.0f);
+                    double[] diurnalRange = PlanetFrame.diurnalFadeRange(hostPlanet);
+                    float diurnalT = Mth.clamp((float) ((camPos.y - diurnalRange[0]) / Math.max(1.0, diurnalRange[1] - diurnalRange[0])), 0.0f, 1.0f);
                     float diurnalFade = 1.0f - diurnalT * diurnalT * (3.0f - 2.0f * diurnalT);
                     if (diurnalFade > 0.002f) {
                         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);

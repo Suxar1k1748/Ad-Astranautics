@@ -1,6 +1,7 @@
 package com.ad_astranautics.core.mixin.create;
 
 import com.ad_astranautics.core.physics.SpacePhysicsManager;
+import com.ad_astranautics.core.sable.ShipVolumeTracker;
 import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
 import com.ad_astranautics.core.sable.bridge.SubLevelContainerBridge;
 import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
@@ -328,16 +329,16 @@ public abstract class CreateSeatEntityMixin extends Entity implements ShipSeatEx
             if (ship != null && !ship.isRemoved()) {
                 ShipPoseUtil.ensureRotationPoint(ship);
 
-                Vec3 localDismount = Vec3.atBottomCenterOf(plotPos).add(0.0, 1.0, 0.0);
+                Vec3 localDismount = Vec3.atBottomCenterOf(plotPos).add(0.0, 0.5625, 0.0);
                 Vec3 worldDismount = ship.logicalPose().transformPosition(localDismount);
-                if (Double.isFinite(worldDismount.x) && (isSpace || Math.abs(worldDismount.x) <= 30_000_000.0) && Double.isFinite(worldDismount.z) && (isSpace || Math.abs(worldDismount.z) <= 30_000_000.0)) {
-                    if (worldDismount.distanceToSqr(this.position()) <= 400.0) {
-                        if (passenger instanceof ServerPlayer sp) {
-                            PlayerTeleportHandler.cancelPendingRide(sp);
-                        }
-                        cir.setReturnValue(worldDismount);
-                        return;
+                if (Double.isFinite(worldDismount.x) && (isSpace || Math.abs(worldDismount.x) <= 30_000_000.0)
+                        && Double.isFinite(worldDismount.y)
+                        && Double.isFinite(worldDismount.z) && (isSpace || Math.abs(worldDismount.z) <= 30_000_000.0)) {
+                    if (passenger instanceof ServerPlayer sp) {
+                        PlayerTeleportHandler.cancelPendingRide(sp);
                     }
+                    cir.setReturnValue(worldDismount);
+                    return;
                 }
             }
 
@@ -367,11 +368,18 @@ public abstract class CreateSeatEntityMixin extends Entity implements ShipSeatEx
                     ShipPoseUtil.ensureRotationPoint(ship);
 
                     Vec3 feet = ship.logicalPose().transformPosition(
-                            new Vec3(plotPos.getX() + 0.5, plotPos.getY() + 0.5 + 1.0E-3, plotPos.getZ() + 0.5));
+                            new Vec3(plotPos.getX() + 0.5, plotPos.getY() + 0.5625, plotPos.getZ() + 0.5));
                     if (Double.isFinite(feet.x) && Double.isFinite(feet.y) && Double.isFinite(feet.z)) {
                         passenger.setPos(feet.x, feet.y, feet.z);
+                        passenger.xo = feet.x;
+                        passenger.yo = feet.y;
+                        passenger.zo = feet.z;
+                        passenger.xOld = feet.x;
+                        passenger.yOld = feet.y;
+                        passenger.zOld = feet.z;
                     }
                 }
+                ShipVolumeTracker.markAlignedToPose(passenger, ship, ship.logicalPose());
             }
             return;
         }
@@ -379,6 +387,7 @@ public abstract class CreateSeatEntityMixin extends Entity implements ShipSeatEx
             sp.connection.send(new ClientboundSetPassengersPacket(this));
             if (shipUsable) {
                 ((EntityMovementExtension) sp).sable$setTrackingSubLevel(ship);
+                ShipVolumeTracker.markAlignedToPose(sp, ship, ship.logicalPose());
             }
             sp.setDeltaMovement(Vec3.ZERO);
         }

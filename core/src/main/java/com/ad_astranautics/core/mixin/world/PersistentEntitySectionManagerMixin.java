@@ -61,7 +61,7 @@ public class PersistentEntitySectionManagerMixin<T extends EntityAccess> impleme
         return visibility;
     }
 
-    // Разрешаем тикинг на любой высоте Y проверяя только горизонтальную колонку чанка или плот
+    // разрешаем тикинг на любой высоте Y, проверяя только колонку чанка или плот
     @Inject(method = "canPositionTick(Lnet/minecraft/core/BlockPos;)Z", at = @At("HEAD"), cancellable = true)
     private void ad_astranautics$safeCanPositionTick(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
         Visibility v = this.chunkVisibility.get(ChunkPos.asLong(pos));

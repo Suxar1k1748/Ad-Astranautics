@@ -23,6 +23,7 @@ public final class PlotGridConstants {
     public static final int PLOT_ZONE_MAX_CHUNK = PLOT_GRID_MAX_CHUNK + PLOT_ZONE_MARGIN_CHUNKS;
 
     public static final int PLOT_ZONE_MIN_BLOCK = PLOT_ZONE_MIN_CHUNK << 4;
+    public static final int PLOT_ZONE_MAX_BLOCK = (PLOT_ZONE_MAX_CHUNK << 4) + 15;
 
     static {
         if (SubLevelContainer.DEFAULT_ORIGIN != PLOT_GRID_ORIGIN
@@ -39,6 +40,11 @@ public final class PlotGridConstants {
 
     public static boolean isPlotGridBlock(double x, double z) {
         return isPlotGridChunk((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4);
+    }
+
+    public static boolean intersectsPlotZone(double minX, double minZ, double maxX, double maxZ) {
+        return maxX >= PLOT_ZONE_MIN_BLOCK && minX <= PLOT_ZONE_MAX_BLOCK
+                && maxZ >= PLOT_ZONE_MIN_BLOCK && minZ <= PLOT_ZONE_MAX_BLOCK;
     }
 
     // отличает неинициализированную точку 0,0,0 от реальной точки вращения внутри плота

@@ -1,8 +1,11 @@
 package com.ad_astranautics.fixes.entityculling;
 
+import com.ad_astranautics.core.orbit.OrbitalMissionRocket;
 import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import com.ad_astranautics.core.util.SafeLog;
 import com.mojang.logging.LogUtils;
+import earth.terrarium.adastra.common.entities.vehicles.Lander;
+import earth.terrarium.adastra.common.entities.vehicles.Rocket;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.ClientSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -34,6 +37,9 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
 
 public final class EntityCullingCompatHelper {
 
@@ -43,10 +49,13 @@ public final class EntityCullingCompatHelper {
 
     private static volatile boolean initialized = false;
     private static volatile boolean available = false;
+    private static volatile boolean rocketWhitelistRegistered = false;
 
     private static Class<?> cullableClass;
     private static Field instanceField;
     private static Field beWhitelistField;
+    private static Field entityWhitelistField;
+    private static Field tickCullWhitelistField;
     private static MethodHandle setupAabbHandle;
     private static MethodHandle setEcBoundingBox;
     private static MethodHandle setEcPosition;
@@ -61,6 +70,29 @@ public final class EntityCullingCompatHelper {
         if (!available || !cullableClass.isInstance(cullable)) return;
 
         try {
+            if (!rocketWhitelistRegistered && instanceField != null) {
+                Object modInstance = instanceField.get(null);
+                if (modInstance != null) {
+                    rocketWhitelistRegistered = true;
+                    registerRocketTickCullWhitelist(modInstance);
+                    try {
+                        var addDyn = modInstance.getClass().getMethod("addDynamicEntityWhitelist", java.util.function.Function.class);
+                        java.util.function.Function<Entity, Boolean> predicate = e ->
+                                (e instanceof OrbitalMissionRocket omr && omr.ad_astranautics$isOrbitalMission())
+                                        || e instanceof Rocket
+                                        || e instanceof Lander;
+                        addDyn.invoke(modInstance, predicate);
+                    } catch (ReflectiveOperationException | LinkageError e) {
+                        LOGGER.debug("[AdAstranautics] EntityCulling dynamic whitelist unavailable: {}", e.toString());
+                    }
+                }
+            }
+            if ((entity instanceof OrbitalMissionRocket omr && omr.ad_astranautics$isOrbitalMission())
+                    || entity instanceof Rocket
+                    || entity instanceof Lander) {
+                setCulled.invoke(cullable, false);
+                return;
+            }
             ClientSubLevel subLevel = resolveClientSubLevel(entity);
             if (subLevel == null) return;
 
@@ -159,6 +191,7 @@ public final class EntityCullingCompatHelper {
             List blockEntities
     ) throws Throwable {
         List target = blockEntities;
+        boolean shipMoving = isSubLevelMoving(subLevel);
         for (PlotChunkHolder holder : subLevel.getPlot().getLoadedChunks()) {
             LevelChunk chunk = holder.getChunk();
             if (chunk == null) continue;
@@ -166,6 +199,11 @@ public final class EntityCullingCompatHelper {
                 if (be == null || be.isRemoved() || !cullableClass.isInstance(be)) continue;
                 if (whitelist != null && whitelist.contains(be.getType())) continue;
                 if (beDispatcher.getRenderer(be) == null) continue;
+                if (shipMoving) {
+                    // на движущемся плоте фоновый поток CullTask проверяет устаревшие мировые координаты
+                    setCulled.invoke(be, false);
+                    continue;
+                }
 
                 BlockPos plotPos = be.getBlockPos();
                 Vector3d worldCenter = pose.transformPosition(
@@ -190,6 +228,20 @@ public final class EntityCullingCompatHelper {
         return target;
     }
 
+    private static boolean isSubLevelMoving(ClientSubLevel subLevel) {
+        Pose3dc cur = subLevel.logicalPose();
+        Pose3dc prev = subLevel.lastPose();
+        if (cur == null || prev == null) return false;
+        double dx = cur.position().x() - prev.position().x();
+        double dy = cur.position().y() - prev.position().y();
+        double dz = cur.position().z() - prev.position().z();
+        if (dx * dx + dy * dy + dz * dz > 0.01) {
+            return true;
+        }
+        double dot = cur.orientation().dot(prev.orientation());
+        return Math.abs(dot) < 0.99999;
+    }
+
     private static ClientSubLevel resolveClientSubLevel(Entity entity) {
         ClientSubLevel sub = Sable.HELPER.getContainingClient(entity);
         if (sub != null) return sub;
@@ -198,6 +250,38 @@ public final class EntityCullingCompatHelper {
             return Sable.HELPER.getContainingClient((Position) pos);
         }
         return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void registerRocketTickCullWhitelist(Object modInstance) {
+        String[] ids = {
+                "ad_astra:tier_1_rocket",
+                "ad_astra:tier_2_rocket",
+                "ad_astra:tier_3_rocket",
+                "ad_astra:tier_4_rocket",
+                "ad_astra:lander"
+        };
+        // tickCullWhitelists проверяется перед entity.tick(), а entityWhitelist — перед рендером
+        addVehicleTypesToSetField(modInstance, tickCullWhitelistField, ids, "tickCullWhitelists");
+        addVehicleTypesToSetField(modInstance, entityWhitelistField, ids, "entityWhitelist");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void addVehicleTypesToSetField(Object modInstance, Field field, String[] ids, String fieldLabel) {
+        if (field == null) return;
+        try {
+            Object raw = field.get(modInstance);
+            if (!(raw instanceof Set<?> set)) return;
+            Set<EntityType<?>> whitelist = (Set<EntityType<?>>) set;
+            for (String id : ids) {
+                ResourceLocation rl = ResourceLocation.parse(id);
+                if (BuiltInRegistries.ENTITY_TYPE.containsKey(rl)) {
+                    whitelist.add(BuiltInRegistries.ENTITY_TYPE.get(rl));
+                }
+            }
+        } catch (IllegalAccessException | RuntimeException e) {
+            LOGGER.debug("[AdAstranautics] Could not register vehicles in EntityCulling {}: {}", fieldLabel, e.toString());
+        }
     }
 
     private static void ensureInitialized() {
@@ -210,6 +294,16 @@ public final class EntityCullingCompatHelper {
 
                 instanceField = modBaseClass.getField("instance");
                 beWhitelistField = modBaseClass.getField("blockEntityWhitelist");
+                try {
+                    entityWhitelistField = modBaseClass.getField("entityWhitelist");
+                } catch (NoSuchFieldException ignored) {
+                    entityWhitelistField = null;
+                }
+                try {
+                    tickCullWhitelistField = modBaseClass.getField("tickCullWhitelists");
+                } catch (NoSuchFieldException ignored) {
+                    tickCullWhitelistField = null;
+                }
 
                 MethodHandles.Lookup lookup = MethodHandles.publicLookup();
                 setupAabbHandle = lookup.findVirtual(

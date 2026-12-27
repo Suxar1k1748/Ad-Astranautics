@@ -2,6 +2,7 @@ package com.ad_astranautics.fixes;
 
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.LoadingModList;
+import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
@@ -34,6 +35,34 @@ public class FixesMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.contains(".perf.lazybuffers.")) {
+            if (isModLoaded("sodium") || isModLoaded("embeddium")) {
+                LOGGER.info("[AdAstranautics] Skipping lazy chunk buffer mixin '{}' because Sodium/Embeddium is loaded.", mixinClassName);
+                return false;
+            }
+            ClassNode targetNode = getClassNode(targetClassName);
+            if (targetNode == null || !isTargetCompatible(mixinClassName, targetNode)) {
+                LOGGER.warn("[AdAstranautics] Skipping lazy chunk buffer mixin '{}' because target '{}' shape changed.",
+                        mixinClassName, targetClassName);
+                return false;
+            }
+            LOGGER.info("[AdAstranautics] Applying lazy chunk buffer mixin '{}' (Sodium/Embeddium not detected).", mixinClassName);
+            return true;
+        }
+        if (mixinClassName.contains(".perf.")) {
+            if (isModLoaded("modernfix")) {
+                LOGGER.info("[AdAstranautics] Skipping built-in perf mixin '{}' because 'modernfix' is loaded.", mixinClassName);
+                return false;
+            }
+            ClassNode targetNode = getClassNode(targetClassName);
+            if (targetNode == null || !isTargetCompatible(mixinClassName, targetNode)) {
+                LOGGER.warn("[AdAstranautics] Skipping built-in perf mixin '{}' because target '{}' shape changed.",
+                        mixinClassName, targetClassName);
+                return false;
+            }
+            LOGGER.info("[AdAstranautics] Applying soft-compat perf mixin '{}' (modernfix not detected).", mixinClassName);
+            return true;
+        }
         String requiredMod = determineRequiredMod(mixinClassName);
         if (requiredMod == null) {
             if (mixinClassName.endsWith(".VanillaSubLevelRenderDispatcherMixin")
@@ -58,6 +87,11 @@ public class FixesMixinPlugin implements IMixinConfigPlugin {
                 && targetClassName.startsWith("net.createmod.")
                 && !isClassPresent("net.createmod.catnip.render.DefaultSuperRenderTypeBuffer")) {
             LOGGER.debug("[AdAstranautics] Skipping mixin '{}' because Catnip/Create is not present.", mixinClassName);
+            return false;
+        }
+
+        if (mixinClassName.endsWith(".Sable206HoldingChunkMapMixin") && !isSableBefore207()) {
+            LOGGER.info("[AdAstranautics] Skipping '{}' because Sable 2.0.7+ already includes this fix.", mixinClassName);
             return false;
         }
 
@@ -125,6 +159,38 @@ public class FixesMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".DefaultSuperRenderTypeBufferMixin")) {
             return hasMethod(targetNode, "draw", "()V");
         }
+        if (mixinClassName.endsWith(".Sable206HoldingChunkMapMixin")) {
+            return hasMethod(targetNode, "loadHoldingSubLevel", null);
+        }
+        if (mixinClassName.endsWith(".ServerSpinWaitMixin")) {
+            return hasMethod(targetNode, "waitUntilNextTick", "()V")
+                    && hasMethod(targetNode, "waitForTasks", "()V")
+                    && hasField(targetNode, "nextTickTimeNanos", "J");
+        }
+        if (mixinClassName.endsWith(".IntegratedServerPriorityMixin")) {
+            return hasMethod(targetNode, "initServer", "()Z");
+        }
+        if (mixinClassName.endsWith(".RenderSectionLazyBuffersMixin")) {
+            return hasField(targetNode, "buffers", "Ljava/util/Map;")
+                    && hasMethod(targetNode, "releaseBuffers", "()V")
+                    && hasMethod(targetNode, "<init>", null);
+        }
+        if (mixinClassName.endsWith(".SectionRenderDispatcherLazyBuffersMixin")) {
+            return hasField(targetNode, "toUpload", "Ljava/util/Queue;")
+                    && hasField(targetNode, "closed", "Z");
+        }
+        if (mixinClassName.endsWith(".RebuildTaskLazyBufferMixin")) {
+            return hasField(targetNode, "this$1", "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;")
+                    && hasMethod(targetNode, "lambda$doTask$0", null);
+        }
+        if (mixinClassName.endsWith(".ResortTransparencyLazyBufferMixin")) {
+            return hasField(targetNode, "this$1", "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;")
+                    && hasMethod(targetNode, "doTask", null);
+        }
+        if (mixinClassName.endsWith(".LevelRendererPerfMixin")) {
+            return hasField(targetNode, "lastViewDistance", "I")
+                    && hasMethod(targetNode, "allChanged", "()V");
+        }
         return true;
     }
 
@@ -180,7 +246,30 @@ public class FixesMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.contains(".sodium.")) return "sodium";
         if (mixinClassName.contains(".c2me.")) return "c2me";
         if (mixinClassName.contains(".freeterraforged.")) return "freeterraforged";
+        if (mixinClassName.contains(".sable.")) return "sable";
         return null;
+    }
+
+    // отключаем патч на sable 2.0.7+, проверяем и версию, и появление removeHoldingSubLevel
+    private static boolean isSableBefore207() {
+        LoadingModList loadingMods = LoadingModList.get();
+        if (loadingMods != null) {
+            var file = loadingMods.getModFileById("sable");
+            if (file != null && file.versionString() != null && !file.versionString().isBlank()) {
+                try {
+                    DefaultArtifactVersion current = new DefaultArtifactVersion(file.versionString());
+                    if (current.compareTo(new DefaultArtifactVersion("2.0.7")) >= 0) {
+                        return false;
+                    }
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+        ClassNode holdingChunk = getClassNode("dev.ryanhcode.sable.sublevel.storage.holding.SubLevelHoldingChunk");
+        if (holdingChunk != null && hasMethod(holdingChunk, "removeHoldingSubLevel", null)) {
+            return false;
+        }
+        return true;
     }
 
     public static boolean isModLoaded(String modId) {

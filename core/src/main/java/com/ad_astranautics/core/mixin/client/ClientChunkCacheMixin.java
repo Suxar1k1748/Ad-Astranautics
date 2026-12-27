@@ -1,5 +1,6 @@
 package com.ad_astranautics.core.mixin.client;
 
+import com.ad_astranautics.core.util.SpaceUtil;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -10,7 +11,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import com.ad_astranautics.core.util.SpaceUtil;
 
 @Mixin(ClientChunkCache.class)
 public abstract class ClientChunkCacheMixin {

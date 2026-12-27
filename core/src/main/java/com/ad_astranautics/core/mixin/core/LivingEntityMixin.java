@@ -1,8 +1,9 @@
-package com.ad_astranautics.core.mixin;
+package com.ad_astranautics.core.mixin.core;
 
 import com.ad_astranautics.core.CorePhysicsBridge;
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.oxygen.OxygenFieldManager;
+import com.ad_astranautics.core.sable.ShipVolumeTracker;
 import com.ad_astranautics.core.util.SpaceUtil;
 import dev.ryanhcode.sable.companion.SubLevelAccess;
 import dev.ryanhcode.sable.sublevel.SubLevel;
@@ -20,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(LivingEntity.class)
+@Mixin(value = LivingEntity.class, priority = 1500)
 public abstract class LivingEntityMixin {
 
     @Inject(method = "hurt", at = @At("HEAD"), cancellable = true)
@@ -81,5 +82,11 @@ public abstract class LivingEntityMixin {
                 self.setDeltaMovement(newMotion);
             }
         }
+    }
+
+    // вызываем после sable$beforeAnimation (Sable priority = 1000), чтобы сверять удержание уже с применённым переносом
+    @Inject(method = "travel", at = @At("RETURN"))
+    private void ad_astranautics$reconcileShipAfterTravel(Vec3 travelVector, CallbackInfo ci) {
+        ShipVolumeTracker.reconcilePostTravel((LivingEntity) (Object) this);
     }
 }

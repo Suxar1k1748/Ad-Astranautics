@@ -1,6 +1,7 @@
 package com.ad_astranautics.core.mixin.adastra;
 
 import com.ad_astranautics.core.gravity.GravityFieldManager;
+import com.ad_astranautics.core.sable.ShipVolumeTracker;
 import dev.ryanhcode.sable.Sable;
 import earth.terrarium.adastra.api.events.AdAstraEvents;
 import earth.terrarium.adastra.common.config.AdAstraConfig;
@@ -53,6 +54,11 @@ public abstract class GravityApiImplMixin {
             return;
         }
         if (!entity.isControlledByLocalInstance()) {
+            // Ad Astra обрывает LivingEntity#travel до calculateEntityAnimation, иначе анимация удара зависает на клиенте
+            if (level.isClientSide()) {
+                entity.calculateEntityAnimation(entity instanceof FlyingAnimal);
+                ci.cancel();
+            }
             return;
         }
 
@@ -83,11 +89,29 @@ public abstract class GravityApiImplMixin {
         }
 
         float friction = level.getBlockState(movementAffectingPos).getBlock().getFriction();
-        float speed = touchingSomething ? (entity.onGround() ? friction * 0.91f : 0.91f) : (entity.onGround() ? friction * 0.999f : 0.999f);
+        boolean nonPlayerMob = !(entity instanceof Player);
+        float speed;
+        double verticalDamp;
+        if (nonPlayerMob && !entity.onGround()) {
+            // гасим откидывание и дрейф в невесомости, чтобы мобы не скользили бесконечно по стенам
+            if (entity.hurtTime > 0) {
+                speed = 0.72f;
+                verticalDamp = 0.65;
+            } else {
+                speed = touchingSomething ? 0.85f : 0.90f;
+                verticalDamp = 0.85;
+            }
+        } else {
+            float freeDrag = nonPlayerMob ? 0.95f : 0.999f;
+            speed = touchingSomething ? (entity.onGround() ? friction * 0.91f : 0.91f) : (entity.onGround() ? friction * freeDrag : freeDrag);
+            verticalDamp = 0.98;
+        }
 
         Vec3 movementVector = entity.handleRelativeFrictionAndCalculateMovement(travelVector, friction);
         double downSpeed = movementVector.y;
-        if (entity.level().isClientSide() && !entity.level().hasChunkAt(movementAffectingPos)) {
+        if (entity.level().isClientSide()
+                && Sable.HELPER.getTrackingSubLevel(entity) == null
+                && !entity.level().hasChunkAt(movementAffectingPos)) {
             downSpeed = entity.getY() > (double) entity.level().getMinBuildHeight() ? -0.1 : 0.0;
         }
         downSpeed += (double) ySpeed;
@@ -95,8 +119,9 @@ public abstract class GravityApiImplMixin {
         if (entity.shouldDiscardFriction()) {
             entity.setDeltaMovement(movementVector.x, downSpeed, movementVector.z);
         } else {
-            entity.setDeltaMovement(movementVector.x * (double) speed, downSpeed * 0.98, movementVector.z * (double) speed);
+            entity.setDeltaMovement(movementVector.x * (double) speed, downSpeed * verticalDamp, movementVector.z * (double) speed);
         }
         entity.calculateEntityAnimation(entity instanceof FlyingAnimal);
+        ShipVolumeTracker.finishZeroGTravel(entity);
     }
 }

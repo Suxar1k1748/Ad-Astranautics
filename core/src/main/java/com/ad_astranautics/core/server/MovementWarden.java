@@ -32,8 +32,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-// Серверный античит на кораблях и в космосе: клиент на борту шлет локальные координаты плота,
-// поэтому ванильная проверка отключена и тут отдельно сверяются палуба, посадка, сход и инерция.
+// серверный античит для кораблей и космоса: на борту приходят локальные координаты плота, поэтому ванильная проверка заменена
 @EventBusSubscriber(modid = "ad_astranautics")
 public final class MovementWarden {
 
@@ -123,13 +122,13 @@ public final class MovementWarden {
                 }
                 record.momentum = Math.max(record.momentum, carried);
             } else if (SpaceUtil.isSpaceLevel(level)) {
-                double allowed = FREE_STEP + record.momentum * 1.5;
+                double allowed = FREE_STEP + record.momentum * Math.max(2.5, lagTicks + LAG_MARGIN_TICKS);
                 if (moved > allowed) {
                     return new Verdict(IMPOSSIBLE, String.format(Locale.ROOT,
                             "moved %.0f blocks in one step in open space (%.0f allowed)", moved, allowed));
                 }
                 // инерция от корабля держится только пока игрок реально летит быстро
-                record.momentum = Math.min(record.momentum, moved + 1.0);
+                record.momentum = Math.min(record.momentum, Math.max(moved + 1.0, record.momentum * 0.995));
             }
             return Verdict.FINE;
         }
@@ -141,6 +140,13 @@ public final class MovementWarden {
         Vec3 local = new Vec3(x, y, z);
         if (plot == null || plot.getBoundingBox() == null || plot.getBoundingBox().volume() <= 0
                 || !plot.getBoundingBox().toAABB().inflate(CLAIM_MARGIN).contains(local)) {
+            if (plot != null && plot.getBoundingBox() != null) {
+                var pb = plot.getBoundingBox();
+                LOGGER.warn("[WardenDiag] outOfPlot local=({},{},{}) plotBox=[{}..{},{}..{},{}..{}] aboard={} playerPos={}",
+                        String.format(Locale.ROOT, "%.2f", x), String.format(Locale.ROOT, "%.2f", y), String.format(Locale.ROOT, "%.2f", z),
+                        pb.minX(), pb.maxX(), pb.minY(), pb.maxY(), pb.minZ(), pb.maxZ(),
+                        aboard != null ? aboard.getUniqueId() : "null", position);
+            }
             return new Verdict(IMPOSSIBLE, "named a place in a ship's plot that is not at the ship");
         }
         Pose3dc pose = claimed.logicalPose();
@@ -162,6 +168,11 @@ public final class MovementWarden {
         Vec3 from = pose.transformPositionInverse(position);
         double moved = local.distanceTo(from);
         if (moved > ABOARD_STEP) {
+            LOGGER.warn("[WardenDiag] aboard step={} fromLocal=({},{},{}) toLocal=({},{},{}) shipPose={} lastPose={}",
+                    String.format(Locale.ROOT, "%.2f", moved),
+                    String.format(Locale.ROOT, "%.2f", from.x), String.format(Locale.ROOT, "%.2f", from.y), String.format(Locale.ROOT, "%.2f", from.z),
+                    String.format(Locale.ROOT, "%.2f", local.x), String.format(Locale.ROOT, "%.2f", local.y), String.format(Locale.ROOT, "%.2f", local.z),
+                    pose.position(), claimed.lastPose().position());
             return new Verdict(IMPOSSIBLE, String.format(Locale.ROOT,
                     "moved %.1f blocks aboard its ship in one step (%.0f allowed)", moved, ABOARD_STEP));
         }
@@ -170,6 +181,10 @@ public final class MovementWarden {
             // луч между точками глаз пересекает блок только при проходе сквозь стену, не задевая проемы
             Vec3 eye = pose.transformNormalInverse(new Vec3(0.0, subject.getEyeHeight(), 0.0));
             if (lineCrossesBlocks(claimed, subject, from.add(eye), local.add(eye))) {
+                LOGGER.warn("[WardenDiag] lineCrossedBlocks fromLocal=({},{},{}) toLocal=({},{},{}) eyeOffset=({},{},{})",
+                        String.format(Locale.ROOT, "%.2f", from.x), String.format(Locale.ROOT, "%.2f", from.y), String.format(Locale.ROOT, "%.2f", from.z),
+                        String.format(Locale.ROOT, "%.2f", local.x), String.format(Locale.ROOT, "%.2f", local.y), String.format(Locale.ROOT, "%.2f", local.z),
+                        String.format(Locale.ROOT, "%.2f", eye.x), String.format(Locale.ROOT, "%.2f", eye.y), String.format(Locale.ROOT, "%.2f", eye.z));
                 return new Verdict(DOUBTFUL, "moved through blocks of its ship");
             }
         }
@@ -207,13 +222,18 @@ public final class MovementWarden {
         return Boolean.TRUE.equals(crossed);
     }
 
-    public static AABB claimRegion(SubLevel ship) {
+    @Nullable
+    public static AABB claimRegion(@Nullable SubLevel ship) {
+        if (ship == null || ship.getPlot() == null || ship.getPlot().getBoundingBox() == null) {
+            return null;
+        }
         return ship.getPlot().getBoundingBox().toAABB().inflate(CLAIM_MARGIN);
     }
 
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         RECORDS.remove(event.getEntity().getUUID());
+        com.ad_astranautics.core.util.ShipPoseUtil.clearServerPlayerLocalFrame(event.getEntity());
     }
 
     public static void cleanUp() {

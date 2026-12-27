@@ -11,9 +11,9 @@
 
 ## Requirements (NeoForge 1.21.1)
 
-- Minecraft `1.21.1` & NeoForge `21.1.267+`
+- Minecraft `1.21.1` & NeoForge `21.1.247+` (built/tested with `21.1.268`)
 - Cloth Config `15.0.0+` (client)
-- Sable `2.0.6+`
+- Sable `2.0.6+` (compatible with `2.0.7`)
 - Create `6.0.10+`
 - Create Aeronautics `1.3.2+`
 - Ad Astra `1.16.26+`

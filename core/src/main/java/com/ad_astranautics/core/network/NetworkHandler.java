@@ -17,6 +17,11 @@ public class NetworkHandler {
                 OrbitSyncPayload::handleData
         );
         registrar.playToClient(
+                PlanetConfigSyncPayload.ID,
+                PlanetConfigSyncPayload.CODEC,
+                PlanetConfigSyncPayload::handleData
+        );
+        registrar.playToClient(
                 PlanetFrameSyncPayload.ID,
                 PlanetFrameSyncPayload.CODEC,
                 PlanetFrameSyncPayload::handleData
@@ -31,15 +36,40 @@ public class NetworkHandler {
                 FlagWaypointSyncS2CPayload.CODEC,
                 FlagWaypointSyncS2CPayload::handleData
         );
+        registrar.playToClient(
+                OrbitalNoticePayload.ID,
+                OrbitalNoticePayload.CODEC,
+                OrbitalNoticePayload::handleData
+        );
+        registrar.playToClient(
+                HeightWarningS2CPayload.ID,
+                HeightWarningS2CPayload.CODEC,
+                HeightWarningS2CPayload::handleData
+        );
+        registrar.playToServer(
+                ResolveHeightMismatchC2SPayload.ID,
+                ResolveHeightMismatchC2SPayload.CODEC,
+                ResolveHeightMismatchC2SPayload::handleData
+        );
         registrar.playToServer(
                 SaveFlagWaypointC2SPayload.ID,
                 SaveFlagWaypointC2SPayload.CODEC,
                 SaveFlagWaypointC2SPayload::handleData
         );
         registrar.playToServer(
+                SaveFlagItemC2SPayload.ID,
+                SaveFlagItemC2SPayload.CODEC,
+                SaveFlagItemC2SPayload::handleData
+        );
+        registrar.playToServer(
                 ShareFlagWaypointC2SPayload.ID,
                 ShareFlagWaypointC2SPayload.CODEC,
                 ShareFlagWaypointC2SPayload::handleData
+        );
+        registrar.playToServer(
+                LaunchOrbitalStationC2SPayload.ID,
+                LaunchOrbitalStationC2SPayload.CODEC,
+                LaunchOrbitalStationC2SPayload::handleData
         );
     }
 }

@@ -78,7 +78,7 @@ public class DimensionPhysicsDataMixin {
         if (Math.abs(adAstraGravity) < 0.001f) {
             cir.setReturnValue(dest.set(0.0, 0.0, 0.0));
         } else {
-            // Переводим множитель Ad Astra в ускорение Sable с базой 11.0
+            // переводим множитель Ad Astra в ускорение Sable с базой 11.0
             cir.setReturnValue(dest.set(0.0, -adAstraGravity * 11.0, 0.0));
         }
     }
@@ -99,13 +99,13 @@ public class DimensionPhysicsDataMixin {
             }
             double atmo = ad_astranautics$planetAtmosphereFactor(level);
             if (atmo <= 0.0) {
-                // На безатмосферных планетах ставим 0.01 для гашения дрейфа у поверхности без торможения взлёта
+                // на безатмосферных планетах ставим 0.01 для гашения дрейфа у поверхности без торможения взлёта
                 cir.setReturnValue(0.01);
             } else {
                 cir.setReturnValue(Math.clamp(0.09 * atmo, 0.02, 0.14));
             }
         } catch (RuntimeException ignored) {
-            // Если данные планеты ещё не подгрузились оставляем стандартное сопротивление
+            // если данные планеты ещё не подгрузились, оставляем стандартное сопротивление
         }
     }
 

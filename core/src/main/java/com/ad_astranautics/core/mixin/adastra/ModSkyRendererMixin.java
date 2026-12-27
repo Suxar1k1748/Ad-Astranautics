@@ -178,9 +178,10 @@ public abstract class ModSkyRendererMixin {
         float rain = level.getRainLevel(partialTick);
         float baseStar = this.renderer.starBrightness().orElseGet(() -> level.getStarBrightness(partialTick));
         double camY = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().y;
+        double startVisualY = PlanetFrame.surfaceVisualStartY(host);
         double entryY = PlanetFrame.resolvedVisualEntryY(host);
         float highAltT = (float) Mth.clamp(
-                (camY - PlanetFrame.SURFACE_VISUAL_START_Y) / Math.max(100.0, entryY - PlanetFrame.SURFACE_VISUAL_START_Y),
+                (camY - startVisualY) / Math.max(100.0, entryY - startVisualY),
                 0.0, 1.0
         );
         boolean airless = "moon".equals(host.name) || "mercury".equals(host.name);

@@ -1,0 +1,25 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "ad_astra:lander",
+      "required": false
+    },
+    {
+      "id": "ad_astra:tier_1_rocket",
+      "required": false
+    },
+    {
+      "id": "ad_astra:tier_2_rocket",
+      "required": false
+    },
+    {
+      "id": "ad_astra:tier_3_rocket",
+      "required": false
+    },
+    {
+      "id": "ad_astra:tier_4_rocket",
+      "required": false
+    }
+  ]
+}

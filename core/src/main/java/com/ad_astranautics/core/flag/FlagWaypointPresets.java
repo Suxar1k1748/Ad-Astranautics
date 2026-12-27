@@ -1,6 +1,14 @@
 package com.ad_astranautics.core.flag;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.Level;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 public final class FlagWaypointPresets {
 
@@ -69,5 +77,22 @@ public final class FlagWaypointPresets {
             return String.format("%.2f km", blocks / 1000.0);
         }
         return Math.round(blocks) + " m";
+    }
+
+    public static List<ResourceLocation> collectServerDimensions(MinecraftServer server) {
+        if (server == null) return List.of();
+        List<ResourceLocation> dims = new ArrayList<>();
+        for (ResourceKey<Level> key : server.levelKeys()) {
+            dims.add(key.location());
+        }
+        dims.sort(Comparator
+                .comparingInt((ResourceLocation id) -> {
+                    String s = id.toString();
+                    if ("minecraft:overworld".equals(s)) return 0;
+                    if ("ad_astranautics:space".equals(s)) return 1;
+                    return id.getPath().endsWith("_orbit") ? 3 : 2;
+                })
+                .thenComparing(ResourceLocation::toString));
+        return dims;
     }
 }

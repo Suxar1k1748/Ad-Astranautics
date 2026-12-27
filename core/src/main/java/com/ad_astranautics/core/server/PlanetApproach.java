@@ -1,6 +1,7 @@
 package com.ad_astranautics.core.server;
 
 import com.ad_astranautics.core.orbit.OrbitManager;
+import com.ad_astranautics.core.orbit.OrbitalMechanics;
 import com.ad_astranautics.core.orbit.PlanetFrame;
 import com.ad_astranautics.core.physics.SpacePhysicsManager;
 import com.ad_astranautics.core.space.SpaceChunkStreamer;
@@ -22,8 +23,8 @@ import com.ad_astranautics.core.util.SpaceUtil;
 
 public final class PlanetApproach {
 
-    public static final double ENTRY_SPEED = 330.0;
-    public static final double MAX_ARRIVAL_SPEED = 500.0;
+    public static final double ENTRY_SPEED = 140.0;
+    public static final double MAX_ARRIVAL_SPEED = 240.0;
 
     private static final double TICK = 0.05;
 
@@ -39,14 +40,14 @@ public final class PlanetApproach {
         }
     }
 
-    private static final PlanetProfile DEFAULT_PROFILE = new PlanetProfile(2.00, 300.0, 450.0, 42.0);
+    private static final PlanetProfile DEFAULT_PROFILE = new PlanetProfile(2.00, 130.0, 220.0, 45.0);
     private static final Map<String, PlanetProfile> PROFILES = Map.of(
-            "moon", new PlanetProfile(2.40, 260.0, 350.0, 32.0),
-            "mercury", new PlanetProfile(2.30, 280.0, 400.0, 36.0),
-            "mars", new PlanetProfile(2.10, 300.0, 420.0, 40.0),
-            "glacio", new PlanetProfile(1.90, 320.0, 450.0, 45.0),
-            "venus", new PlanetProfile(1.90, 320.0, 460.0, 48.0),
-            "earth", new PlanetProfile(1.90, 340.0, 500.0, 50.0)
+            "moon", new PlanetProfile(2.40, 100.0, 180.0, 35.0),
+            "mercury", new PlanetProfile(2.30, 110.0, 190.0, 38.0),
+            "mars", new PlanetProfile(2.10, 120.0, 200.0, 42.0),
+            "glacio", new PlanetProfile(1.90, 130.0, 220.0, 48.0),
+            "venus", new PlanetProfile(1.90, 130.0, 220.0, 50.0),
+            "earth", new PlanetProfile(1.25, 140.0, 240.0, 55.0)
     );
 
     private static final double MAX_BRAKING_DISTANCE = 10_000.0;
@@ -72,7 +73,7 @@ public final class PlanetApproach {
         return computeBrakedVelocity(planet, distance, velocity, towardSurfaceDir, towardSurfaceDir);
     }
 
-    // берем максимум сближения к ближайшей грани и к центру куба, чтобы пологий заход тоже гасился
+    // берем максимум сближения к ближайшей грани и к центру куба в системе отсчёта планеты
     public static Vector3d computeBrakedVelocity(
             OrbitManager.Planet planet,
             double distance,
@@ -90,14 +91,17 @@ public final class PlanetApproach {
             return result;
         }
 
-        double speed = result.length();
+        Vector3d planetVel = OrbitalMechanics.getPlanetVelocity(planet.name);
+        Vector3d relVel = new Vector3d(velocity).sub(planetVel);
+
+        double speed = relVel.length();
         double targetEntry = profile.entrySpeed();
         if (speed <= targetEntry || speed < 1e-6) {
             return result;
         }
 
-        double surfaceClosing = towardSurfaceDir != null ? result.dot(towardSurfaceDir) : 0.0;
-        double centerClosing = towardCenterDir != null ? result.dot(towardCenterDir) : surfaceClosing;
+        double surfaceClosing = towardSurfaceDir != null ? relVel.dot(towardSurfaceDir) : 0.0;
+        double centerClosing = towardCenterDir != null ? relVel.dot(towardCenterDir) : surfaceClosing;
         double approachClosing = Math.max(surfaceClosing, centerClosing);
         if (approachClosing <= 0.0) {
             return result;
@@ -120,9 +124,13 @@ public final class PlanetApproach {
         double innerProximity = 1.0 - Mth.clamp(brakingDist / innerRadius, 0.0, 1.0);
 
         double capZone = Math.min(3_500.0, Math.max(1_800.0, planet.collisionRadius * 0.35));
-        double alignment = distance <= capZone
-                ? 1.0
-                : Mth.clamp(approachClosing / speed, 0.35, 1.0);
+        double alignment = Mth.clamp(approachClosing / speed, 0.0, 1.0);
+        if (distance <= capZone && approachClosing > speed * 0.35) {
+            alignment = 1.0;
+        } else if (alignment < 0.05) {
+            // не тормозим касательный и уходящий от планеты орбитальный разгон
+            return result;
+        }
 
         double excessAboveCurve = speed - localTarget;
         double outerWeight = 0.08 + 0.32 * outerProximity;
@@ -153,7 +161,8 @@ public final class PlanetApproach {
         double maxSlowdown = speed - targetEntry;
         double dv = Math.min(maxSlowdown, decel * TICK);
         if (dv > 1e-4) {
-            result.mul((speed - dv) / speed);
+            relVel.mul((speed - dv) / speed);
+            result.set(planetVel).add(relVel);
         }
         return result;
     }
@@ -207,7 +216,9 @@ public final class PlanetApproach {
             dirCenter.set(dirSurface);
         }
 
-        double approachClosing = Math.max(v.dot(dirSurface), v.dot(dirCenter));
+        Vector3d planetVel = OrbitalMechanics.getPlanetVelocity(best.name);
+        Vector3d relV = new Vector3d(v).sub(planetVel);
+        double approachClosing = Math.max(relV.dot(dirSurface), relV.dot(dirCenter));
         if (approachClosing <= 0.0)
             return;
 

@@ -43,9 +43,9 @@ public final class PlanetSurfaceCubeRenderer {
 
         Camera camera = event.getCamera();
         Vec3 camPos = camera.getPosition();
-        if (camPos.y < PlanetFrame.SURFACE_VISUAL_START_Y) return;
+        double startY = PlanetFrame.surfaceVisualStartY(planet);
+        if (camPos.y < startY) return;
 
-        double startY = PlanetFrame.SURFACE_VISUAL_START_Y;
         double exitY = PlanetFrame.resolvedVisualExitY(planet);
         double entryY = PlanetFrame.resolvedVisualEntryY(planet);
         double fadeFullY = startY + Math.min(400.0, (exitY - startY) * 0.35);

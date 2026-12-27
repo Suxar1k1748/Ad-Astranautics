@@ -49,8 +49,21 @@ public class PlayerTeleportHandler {
 
     private static final Map<UUID, PendingRide> pendingRides = new ConcurrentHashMap<>();
     private static final Map<UUID, PendingStandingSync> pendingStandingSyncs = new ConcurrentHashMap<>();
+    private static final Map<UUID, PendingShipRestore> pendingShipRestores = new ConcurrentHashMap<>();
     private static final Map<UUID, PendingShipVelocity> pendingVelocities = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> prewarmedTime = new ConcurrentHashMap<>();
+
+    public static class PendingShipRestore {
+        public final UUID shipId;
+        public final Vec3 localPos;
+        public int ticksLeft;
+
+        public PendingShipRestore(UUID shipId, Vec3 localPos, int maxTicks) {
+            this.shipId = shipId;
+            this.localPos = localPos;
+            this.ticksLeft = maxTicks;
+        }
+    }
 
     public static class PendingStandingSync {
         public final ServerSubLevel ship;
@@ -66,9 +79,62 @@ public class PlayerTeleportHandler {
         }
     }
 
+    public static void clearLogoutShipTags(ServerPlayer player) {
+        if (player == null) return;
+        var data = player.getPersistentData();
+        data.remove("ad_astranautics.logoutShipId");
+        data.remove("ad_astranautics.logoutShipX");
+        data.remove("ad_astranautics.logoutShipY");
+        data.remove("ad_astranautics.logoutShipZ");
+    }
+
+    public static void schedulePendingShipRestore(ServerPlayer player, UUID shipId, Vec3 localPos) {
+        if (player != null && shipId != null && localPos != null) {
+            pendingShipRestores.put(player.getUUID(), new PendingShipRestore(shipId, localPos, 200));
+        }
+    }
+
+    public static boolean anchorPlayerToShip(ServerPlayer player, ServerSubLevel ship, Vec3 localPos) {
+        if (player == null || ship == null || ship.isRemoved() || localPos == null || ship.getLevel() != player.level()) {
+            return false;
+        }
+        Vec3 worldPos = ship.logicalPose().transformPosition(localPos);
+        if (!Double.isFinite(worldPos.x) || !Double.isFinite(worldPos.y) || !Double.isFinite(worldPos.z)) {
+            return false;
+        }
+        if (!SpaceUtil.isSpaceLevel(player.level())
+                && (Math.abs(worldPos.x) > 29_999_999.0 || Math.abs(worldPos.z) > 29_999_999.0)) {
+            return false;
+        }
+        player.setPos(worldPos.x, worldPos.y, worldPos.z);
+        player.xo = worldPos.x;
+        player.yo = worldPos.y;
+        player.zo = worldPos.z;
+        player.xOld = worldPos.x;
+        player.yOld = worldPos.y;
+        player.zOld = worldPos.z;
+        player.fallDistance = 0.0f;
+        if (player instanceof EntityMovementExtension ext) {
+            ext.sable$setTrackingSubLevel(ship);
+        }
+        Vector3d vel = SpacePhysicsManager.getInstance().getLinearVelocity(ship);
+        player.setDeltaMovement(vel.x / 20.0, vel.y / 20.0, vel.z / 20.0);
+        if (player.connection != null) {
+            player.connection.resetPosition();
+        }
+        if (player.level() instanceof ServerLevel sl) {
+            sl.getChunkSource().chunkMap.move(player);
+        }
+        return true;
+    }
+
     public static void scheduleStandingSync(ServerPlayer player, ServerSubLevel ship, Vec3 localPos) {
+        scheduleStandingSync(player, ship, localPos, 160);
+    }
+
+    public static void scheduleStandingSync(ServerPlayer player, ServerSubLevel ship, Vec3 localPos, int maxTicks) {
         if (player != null && ship != null && localPos != null) {
-            pendingStandingSyncs.put(player.getUUID(), new PendingStandingSync(ship, localPos, 20));
+            pendingStandingSyncs.put(player.getUUID(), new PendingStandingSync(ship, localPos, maxTicks));
         }
     }
 
@@ -232,34 +298,53 @@ public class PlayerTeleportHandler {
 
     public static void checkPlayerTeleport(ServerPlayer player) {
         UUID playerUuid = player.getUUID();
+        PendingShipRestore shipRestore = pendingShipRestores.get(playerUuid);
+        if (shipRestore != null) {
+            if (!SpaceUtil.isSpaceLevel(player.level()) || !player.isAlive() || player.isPassenger() || player.isSpectator()) {
+                pendingShipRestores.remove(playerUuid);
+                clearLogoutShipTags(player);
+            } else {
+                ServerSubLevel ship = PlotLifecycleHelper.getShip(player.server, shipRestore.shipId);
+                if (ship != null && !ship.isRemoved() && ship.getLevel() == player.level()) {
+                    pendingShipRestores.remove(playerUuid);
+                    clearLogoutShipTags(player);
+                    if (anchorPlayerToShip(player, ship, shipRestore.localPos)) {
+                        scheduleStandingSync(player, ship, shipRestore.localPos);
+                    }
+                } else if (--shipRestore.ticksLeft <= 0) {
+                    pendingShipRestores.remove(playerUuid);
+                }
+            }
+        }
         PendingStandingSync standingSync = pendingStandingSyncs.get(playerUuid);
         if (standingSync != null) {
             ServerSubLevel syncShip = standingSync.ship;
-            if (syncShip == null || syncShip.isRemoved() || syncShip.getLevel() != player.level() || player.isPassenger() || --standingSync.ticksLeft <= 0) {
+            if (syncShip == null || syncShip.isRemoved() || syncShip.getLevel() != player.level()
+                    || !player.isAlive() || player.isPassenger() || player.isSpectator() || --standingSync.ticksLeft <= 0) {
                 pendingStandingSyncs.remove(playerUuid);
             } else {
                 standingSync.ticksWaited++;
-                player.fallDistance = 0.0f;
-                if (standingSync.ticksWaited >= 2 && syncShip.getTrackingPlayers().contains(player.getGameProfile().getId())) {
-                    if (player instanceof EntityMovementExtension ext) {
-                        ext.sable$setTrackingSubLevel(syncShip);
+                // держим игрока на движущемся корабле, пока клиент грузит чанки и шейдеры, иначе корабль улетит из радиуса трекинга
+                if (anchorPlayerToShip(player, syncShip, standingSync.localPos)) {
+                    boolean tracked = syncShip.getTrackingPlayers().contains(player.getGameProfile().getId());
+                    if (!tracked && (standingSync.ticksWaited == 2 || standingSync.ticksWaited % 10 == 0)
+                            && player.level() instanceof ServerLevel sl) {
+                        PlotLifecycleHelper.syncNewSubLevelImmediately(sl, syncShip, Collections.emptyList(), null);
+                        tracked = syncShip.getTrackingPlayers().contains(player.getGameProfile().getId());
                     }
-                    Vec3 targetWorld = syncShip.logicalPose().transformPosition(standingSync.localPos);
-                    if (Double.isFinite(targetWorld.x) && Double.isFinite(targetWorld.y) && Double.isFinite(targetWorld.z)
-                            && (SpaceUtil.isSpaceLevel(player.level())
-                            || (Math.abs(targetWorld.x) <= 29_999_999.0 && Math.abs(targetWorld.z) <= 29_999_999.0))) {
-                        double shipSpeed = syncShip.latestLinearVelocity.length();
-                        if (player.position().distanceToSqr(targetWorld) > 0.5 || shipSpeed > 2.0) {
-                            player.connection.teleport(
-                                    targetWorld.x, targetWorld.y, targetWorld.z,
-                                    0.0f, 0.0f,
-                                    Set.of(
-                                            RelativeMovement.X_ROT,
-                                            RelativeMovement.Y_ROT
-                                    )
-                            );
-                        }
+                    if (standingSync.ticksWaited >= 2 && tracked && player.connection != null) {
+                        Vec3 targetWorld = syncShip.logicalPose().transformPosition(standingSync.localPos);
+                        player.connection.teleport(
+                                targetWorld.x, targetWorld.y, targetWorld.z,
+                                0.0f, 0.0f,
+                                Set.of(
+                                        RelativeMovement.X_ROT,
+                                        RelativeMovement.Y_ROT
+                                )
+                        );
+                        pendingStandingSyncs.remove(playerUuid);
                     }
+                } else {
                     pendingStandingSyncs.remove(playerUuid);
                 }
             }
@@ -484,6 +569,7 @@ public class PlayerTeleportHandler {
             UUID id = event.getEntity().getUUID();
             pendingRides.remove(id);
             pendingStandingSyncs.remove(id);
+            pendingShipRestores.remove(id);
             prewarmedTime.remove(id);
         }
     }
@@ -491,6 +577,7 @@ public class PlayerTeleportHandler {
     public static void cleanUp() {
         pendingRides.clear();
         pendingStandingSyncs.clear();
+        pendingShipRestores.clear();
         pendingVelocities.clear();
         pendingEntityRides.clear();
         prewarmedTime.clear();

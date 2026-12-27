@@ -2,6 +2,7 @@ package com.ad_astranautics.content.block.entity;
 
 import com.ad_astranautics.content.ModBlocks.SteelEngineBlock;
 import com.ad_astranautics.core.config.Config;
+import com.ad_astranautics.core.orbit.OrbitalMechanics;
 import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
 import com.ad_astranautics.core.util.SpaceUtil;
 import com.google.common.collect.ImmutableList;
@@ -725,10 +726,15 @@ public class SteelEngineBlockEntity extends SmartBlockEntity {
 
         Vector3d localThrustDir = new Vector3d(facing.getStepX(), facing.getStepY(), facing.getStepZ());
         Vector3d worldVelocity = handle.getLinearVelocity(new Vector3d());
+        boolean inSpace = SpaceUtil.isSpaceLevel(ship.getLevel());
+        if (inSpace) {
+            var pos = ship.logicalPose().position();
+            worldVelocity.sub(OrbitalMechanics.computeSoiVelocity(new Vec3(pos.x(), pos.y(), pos.z())));
+        }
         Vector3d localVelocity = ship.logicalPose().orientation().transformInverse(worldVelocity, new Vector3d());
         double currentSpeed = localVelocity.dot(localThrustDir);
 
-        double airPressure = SpaceUtil.isSpaceLevel(ship.getLevel())
+        double airPressure = inSpace
                 ? 0.0
                 : DimensionPhysicsData
                         .getAirPressure(ship.getLevel(), ship.logicalPose().position());
@@ -768,6 +774,9 @@ public class SteelEngineBlockEntity extends SmartBlockEntity {
         ps.getPipeline().wakeUp(ship);
         ship.setLastNetworkedStopped(false);
         handle.applyLinearAndAngularImpulse(impulse, torque, true);
+        if (SpaceUtil.isSpaceLevel(ship.getLevel())) {
+            OrbitalMechanics.notifyExternalThrust(ship.getUniqueId(), deltaV, ship.getLevel().getGameTime());
+        }
     }
 
     private void applyBeamDamage(Level targetLevel, AABB aabb, Vec3 beamStart, Vec3 beamEnd, Vec3 pushVec, int power) {

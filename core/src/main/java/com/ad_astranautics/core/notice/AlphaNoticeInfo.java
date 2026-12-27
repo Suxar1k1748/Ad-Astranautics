@@ -12,6 +12,10 @@ public final class AlphaNoticeInfo {
 
     public static final String GITHUB_URL = "https://github.com/Suxar1k1748/Ad-Astranautics";
 
+    public static final String NEW_CURSEFORGE_URL = "https://www.curseforge.com/minecraft/mc-mods/ad-astranautics";
+
+    public static final String OLD_CURSEFORGE_URL = "https://www.curseforge.com/minecraft/mc-addons/ad-astranautics";
+
     private static final String ANSI_BOLD_RED = "\u001B[1;31m";
     private static final String ANSI_BOLD_YELLOW = "\u001B[1;33m";
     private static final String ANSI_RESET = "\u001B[0m";
@@ -26,7 +30,7 @@ public final class AlphaNoticeInfo {
         return ModList.get()
                 .getModContainerById(AdAstranauticsConstants.MODID)
                 .map(container -> container.getModInfo().getVersion().toString())
-                .orElse("0.2.1-beta");
+                .orElse("0.3.0");
     }
 
     public static boolean matchesChangelogVersion(@Nullable String modVersion, String entryPrefix) {

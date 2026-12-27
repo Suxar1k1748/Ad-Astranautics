@@ -50,11 +50,11 @@ public abstract class EntityStorageMixin {
             ChunkPos pos = entities.getPos();
             if (entities.isEmpty()) {
                 if (folder != null && !SpaceRegionCache.regionFileExists(folder, pos.getRegionX(), pos.getRegionZ())) {
-                    // Не копим миллионы координат пустого космоса в emptyChunks, пока .mca не существует
+                    // не копим миллионы координат пустого космоса в emptyChunks, пока .mca не существует
                     ci.cancel();
                 }
             } else if (folder != null) {
-                // Фиксируем регион сразу на серверном потоке до асинхронной записи IOWorker чтобы потом не пропустить очистку пустого чанка
+                // фиксируем регион на серверном потоке до асинхронной записи IOWorker, чтобы потом очистить пустой чанк
                 SpaceRegionCache.recordRegionExists(folder, pos.getRegionX(), pos.getRegionZ());
             }
         }

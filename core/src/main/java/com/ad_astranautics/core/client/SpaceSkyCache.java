@@ -370,8 +370,14 @@ public final class SpaceSkyCache {
             setUniformsForPlanetBake(procShader, seed, planetType, octaves, cloudOctaves);
 
             if (needSurfBake) {
+                long t0 = System.nanoTime();
                 bakeAllPlanetFacesToAtlas(entry.surf0Tex, 0, 1, SURF_ATLAS_W, SURF_ATLAS_H, SURF_TILE_SIZE, 0.0f, procShader);
                 bakeAllPlanetFacesToAtlas(entry.surf1Tex, 0, 2, SURF_ATLAS_W, SURF_ATLAS_H, SURF_TILE_SIZE, 0.0f, procShader);
+                long ms = (System.nanoTime() - t0) / 1_000_000L;
+                if (ms > 100L) {
+                    org.slf4j.LoggerFactory.getLogger("AdAstranautics/Perf")
+                            .info("Initial surface atlas bake for '{}' took {} ms", planetName, ms);
+                }
                 if (!cacheDisabled) {
                     entry.surfValid = true;
                     entry.planetType = planetType;
@@ -381,16 +387,16 @@ public final class SpaceSkyCache {
             }
 
             if (needFullCloudBake && !cacheDisabled) {
+                // печём грани облаков по одной за кадр, чтобы не фризить первый кадр в космосе
                 float phaseOffset = Math.floorMod(planetName.hashCode(), 6) * 0.008f;
-                bakeAllPlanetFacesToAtlas(entry.cloudTex, 1, 3, targetCloudTileSize * 3, targetCloudTileSize * 2, targetCloudTileSize, timeSeconds, procShader);
-                if (!cacheDisabled) {
-                    entry.cloudValid = true;
-                    entry.cloudOctaves = cloudOctaves;
-                    entry.cloudTargetTime = timeSeconds;
-                    entry.cloudSnapTime = timeSeconds - phaseOffset;
-                    entry.cloudDirtyMask = 0;
-                }
-            } else if (needIncrementalCloud && !cacheDisabled) {
+                entry.cloudOctaves = cloudOctaves;
+                entry.cloudTargetTime = timeSeconds;
+                entry.cloudSnapTime = timeSeconds - phaseOffset;
+                entry.cloudDirtyMask = 0x3F;
+                entry.cloudValid = false;
+                needIncrementalCloud = true;
+            }
+            if (needIncrementalCloud && !cacheDisabled) {
                 int face = pickNextDirtyFace(entry.cloudDirtyMask, entry.cloudNextFace);
                 if (face >= 0) {
                     bakeSinglePlanetFaceToAtlas(
@@ -399,6 +405,7 @@ public final class SpaceSkyCache {
                     entry.cloudDirtyMask &= ~(1 << face);
                     entry.cloudNextFace = (face + 1) % 6;
                     if (entry.cloudDirtyMask == 0) {
+                        entry.cloudValid = true;
                         entry.cloudSnapTime = entry.cloudTargetTime;
                     }
                 }
@@ -577,10 +584,16 @@ public final class SpaceSkyCache {
             SkyShaderSupport.setInt(nebulaShader, "QualityOctaves", octaves);
 
             if (bakeAll) {
+                long t0 = System.nanoTime();
                 for (int f = 0; f < 6; f++) {
                     if (!bakeSingleNebulaFace(f, nebulaShader)) {
                         break;
                     }
+                }
+                long ms = (System.nanoTime() - t0) / 1_000_000L;
+                if (ms > 100L) {
+                    org.slf4j.LoggerFactory.getLogger("AdAstranautics/Perf")
+                            .info("Initial nebula cubemap bake took {} ms", ms);
                 }
                 nebulaDirtyMask = 0;
             } else {

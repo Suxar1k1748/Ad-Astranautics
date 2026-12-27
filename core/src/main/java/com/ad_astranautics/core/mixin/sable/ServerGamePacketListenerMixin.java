@@ -3,6 +3,7 @@ package com.ad_astranautics.core.mixin.sable;
 import com.ad_astranautics.core.util.SpaceUtil;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.ryanhcode.sable.Sable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -19,7 +20,7 @@ public abstract class ServerGamePacketListenerMixin {
 
     @Shadow public ServerPlayer player;
 
-    // на быстрых кораблях в космосе серверная проверка коллизий ложно откидывает игрока назад
+    // на быстрых кораблях (и в космосе, и в атмосфере) серверная проверка коллизий ложно откидывает игрока назад из-за лага позы
     @Inject(
             method = "isPlayerCollidingWithAnythingNew",
             at = @At("HEAD"),
@@ -33,7 +34,8 @@ public abstract class ServerGamePacketListenerMixin {
             double z,
             CallbackInfoReturnable<Boolean> cir
     ) {
-        if (this.player != null && SpaceUtil.isSpaceLevel(this.player.serverLevel())) {
+        if (this.player != null && (SpaceUtil.isSpaceLevel(this.player.serverLevel())
+                || Sable.HELPER.getTrackingSubLevel(this.player) != null)) {
             cir.setReturnValue(false);
         }
     }

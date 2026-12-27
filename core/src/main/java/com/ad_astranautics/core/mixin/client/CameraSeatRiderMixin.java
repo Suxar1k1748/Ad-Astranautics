@@ -175,7 +175,7 @@ public abstract class CameraSeatRiderMixin {
                     }
                 }
             } else if (ShipSeatCameraState.isSeatedInTransition()) {
-                // Пока ClientSubLevel ещё не дошёл после respawn, удерживаем прежнюю ориентацию камеры без скачка
+                // пока ClientSubLevel ещё не дошёл после respawn, удерживаем прежнюю ориентацию камеры без скачка
                 Quaternionf fallbackRot = ShipSeatCameraState.getLastWorldCameraRotation();
                 if (fallbackRot != null) {
                     this.rotation.set(fallbackRot);

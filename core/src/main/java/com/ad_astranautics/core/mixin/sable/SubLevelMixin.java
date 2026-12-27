@@ -23,7 +23,7 @@ public abstract class SubLevelMixin {
 
     @Shadow public abstract Pose3d logicalPose();
 
-    // У EMPTY инвертированные границы min=MAX max=MIN, после поворота раздуваются до 2e9 и вешают сервер в циклах по чанкам
+    // у EMPTY инвертированные границы min=MAX max=MIN, после поворота раздуваются до 2e9 и вешают сервер
     @Inject(method = "updateBoundingBox", at = @At("HEAD"), cancellable = true)
     private void ad_astranautics$guardEmptyPlotBounds(CallbackInfo ci) {
         BoundingBox3ic plotBox = this.plot != null ? this.plot.getBoundingBox() : null;

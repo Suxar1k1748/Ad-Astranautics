@@ -75,7 +75,7 @@ public abstract class ServerChunkCacheMixin {
             if (existing != null) {
                 cir.setReturnValue(existing);
             } else {
-                // Возвращаем общий пустой чанк вместо создания ChunkHolder вне плотов в космосе
+                // возвращаем общий пустой чанк вместо создания ChunkHolder вне плотов в космосе
                 cir.setReturnValue(ad_astranautics$getOrCreateEmptySpaceChunk());
             }
         }

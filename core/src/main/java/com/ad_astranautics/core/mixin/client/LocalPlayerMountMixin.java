@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(LocalPlayer.class)
 public abstract class LocalPlayerMountMixin {
 
-    // В спектаторе Entity.move() пропускает collide(), поэтому sable$trackingSubLevel залипает на корабле
+    // в спектаторе Entity.move() пропускает collide(), поэтому sable$trackingSubLevel залипает на корабле
     // и при вылете за границы плота сервер возвращает игрока назад, создавая невидимую стену
     @Inject(method = "tick", at = @At("HEAD"))
     private void ad_astranautics$clearSpectatorTracking(CallbackInfo ci) {

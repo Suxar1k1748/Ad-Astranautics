@@ -5,18 +5,46 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 public class Config {
 
     public static final ClientConfig CLIENT;
     public static final ModConfigSpec CLIENT_SPEC;
 
+    public static final CommonConfig COMMON;
+    public static final ModConfigSpec COMMON_SPEC;
+
     public static final ServerConfig SERVER;
     public static final ModConfigSpec SERVER_SPEC;
+
+    public static final int MIN_EXIT_HEIGHT = 900;
+    public static final int MAX_EXIT_HEIGHT = 30000;
+    public static final int MIN_ENTRY_HEIGHT = 700;
+    public static final int MAX_ENTRY_HEIGHT = 29950;
+    public static final int MIN_ENTRY_EXIT_GAP = 50;
+
+    public record PlanetHeightDefaults(String id, int defaultExit, int defaultEntry) {}
+
+    public static final List<PlanetHeightDefaults> CONFIGURABLE_PLANETS = List.of(
+            new PlanetHeightDefaults("earth", 3000, 2800),
+            new PlanetHeightDefaults("moon", 1700, 1550),
+            new PlanetHeightDefaults("mars", 2400, 2200),
+            new PlanetHeightDefaults("venus", 2600, 2400),
+            new PlanetHeightDefaults("mercury", 1900, 1750),
+            new PlanetHeightDefaults("glacio", 2800, 2600)
+    );
 
     static {
         final Pair<ClientConfig, ModConfigSpec> clientSpecPair = new ModConfigSpec.Builder().configure(ClientConfig::new);
         CLIENT = clientSpecPair.getLeft();
         CLIENT_SPEC = clientSpecPair.getRight();
+
+        final Pair<CommonConfig, ModConfigSpec> commonSpecPair = new ModConfigSpec.Builder().configure(CommonConfig::new);
+        COMMON = commonSpecPair.getLeft();
+        COMMON_SPEC = commonSpecPair.getRight();
 
         final Pair<ServerConfig, ModConfigSpec> serverSpecPair = new ModConfigSpec.Builder().configure(ServerConfig::new);
         SERVER = serverSpecPair.getLeft();
@@ -40,6 +68,7 @@ public class Config {
         public final ModConfigSpec.BooleanValue useVanillaSunAndMoon;
         public final ModConfigSpec.BooleanValue alphaNoticeShown;
         public final ModConfigSpec.ConfigValue<String> seenNoticeVersion;
+        public final ModConfigSpec.BooleanValue hideUpdatePopup;
 
         ClientConfig(ModConfigSpec.Builder builder) {
             builder.push("Visuals");
@@ -103,6 +132,39 @@ public class Config {
             seenNoticeVersion = builder
                     .comment("Last mod version acknowledged in Gloria's notification screen")
                     .define("seenNoticeVersion", "");
+            hideUpdatePopup = builder
+                    .comment("Hide automatic update notification popup in Gloria's screen")
+                    .define("hideUpdatePopup", false);
+            builder.pop();
+        }
+    }
+
+    public static class CommonConfig {
+        public final ModConfigSpec.BooleanValue autoAdaptWorldHeight;
+        public final ModConfigSpec.BooleanValue useEarthScalingForOtherPlanets;
+        public final Map<String, ModConfigSpec.IntValue> planetExitHeights = new LinkedHashMap<>();
+        public final Map<String, ModConfigSpec.IntValue> planetEntryHeights = new LinkedHashMap<>();
+
+        CommonConfig(ModConfigSpec.Builder builder) {
+            builder.push("SpaceTransitions");
+
+            autoAdaptWorldHeight = builder
+                    .comment("Automatically shift space transition heights upward if a planet dimension has a non-standard build height (> 320) and you have not customized transition heights.")
+                    .define("autoAdaptWorldHeight", true);
+
+            useEarthScalingForOtherPlanets = builder
+                    .comment("If true, other planets (Moon, Mars, Venus, Mercury, Glacio) scale proportionally from Earth's configured exit and entry heights while preserving their relative altitude differences.")
+                    .define("useEarthScalingForOtherPlanets", true);
+
+            for (PlanetHeightDefaults defaults : CONFIGURABLE_PLANETS) {
+                planetExitHeights.put(defaults.id(), builder
+                        .comment("Altitude Y in " + defaults.id() + " at which players and ships transition to space.")
+                        .defineInRange(defaults.id() + "ExitHeight", defaults.defaultExit(), MIN_EXIT_HEIGHT, MAX_EXIT_HEIGHT));
+                planetEntryHeights.put(defaults.id(), builder
+                        .comment("Altitude Y in " + defaults.id() + " at which ships/players arrive when descending from space.")
+                        .defineInRange(defaults.id() + "EntryHeight", defaults.defaultEntry(), MIN_ENTRY_HEIGHT, MAX_ENTRY_HEIGHT));
+            }
+
             builder.pop();
         }
     }
@@ -200,6 +262,51 @@ public class Config {
 
     private static <T> T serverValue(ModConfigSpec.ConfigValue<T> value, T fallback) {
         return SERVER_SPEC.isLoaded() ? value.get() : fallback;
+    }
+
+    private static <T> T commonValue(ModConfigSpec.ConfigValue<T> value, T fallback) {
+        return COMMON_SPEC.isLoaded() ? value.get() : fallback;
+    }
+
+    @Nullable
+    public static PlanetHeightDefaults getPlanetDefaults(String planetId) {
+        if (planetId == null) return null;
+        for (PlanetHeightDefaults d : CONFIGURABLE_PLANETS) {
+            if (d.id().equals(planetId)) return d;
+        }
+        return null;
+    }
+
+    public static boolean isAutoAdaptWorldHeightEnabled() {
+        return commonValue(COMMON.autoAdaptWorldHeight, true);
+    }
+
+    public static boolean isUseEarthScalingForOtherPlanets() {
+        return commonValue(COMMON.useEarthScalingForOtherPlanets, true);
+    }
+
+    public static int getConfiguredExitHeight(String planetId, int fallback) {
+        ModConfigSpec.IntValue val = COMMON.planetExitHeights.get(planetId);
+        return val != null ? commonValue(val, fallback) : fallback;
+    }
+
+    public static int getConfiguredEntryHeight(String planetId, int fallback) {
+        ModConfigSpec.IntValue val = COMMON.planetEntryHeights.get(planetId);
+        return val != null ? commonValue(val, fallback) : fallback;
+    }
+
+    public static boolean isEarthHeightCustomized() {
+        PlanetHeightDefaults earth = getPlanetDefaults("earth");
+        if (earth == null) return false;
+        return getConfiguredExitHeight("earth", earth.defaultExit()) != earth.defaultExit()
+                || getConfiguredEntryHeight("earth", earth.defaultEntry()) != earth.defaultEntry();
+    }
+
+    public static boolean isPlanetHeightCustomized(String planetId) {
+        PlanetHeightDefaults defaults = getPlanetDefaults(planetId);
+        if (defaults == null) return false;
+        return getConfiguredExitHeight(planetId, defaults.defaultExit()) != defaults.defaultExit()
+                || getConfiguredEntryHeight(planetId, defaults.defaultEntry()) != defaults.defaultEntry();
     }
 
     public static boolean isLocalShipGravityDirectionEnabled() { return serverValue(SERVER.useLocalShipGravityDirection, false); }
@@ -304,6 +411,20 @@ public class Config {
             changed = true;
         }
         if (changed) {
+            CLIENT_SPEC.save();
+        }
+    }
+
+    public static boolean isUpdatePopupDisabled() {
+        return CLIENT_SPEC.isLoaded() && CLIENT.hideUpdatePopup.get();
+    }
+
+    public static void setUpdatePopupDisabled(boolean disabled) {
+        if (!CLIENT_SPEC.isLoaded()) {
+            return;
+        }
+        if (CLIENT.hideUpdatePopup.get() != disabled) {
+            CLIENT.hideUpdatePopup.set(disabled);
             CLIENT_SPEC.save();
         }
     }

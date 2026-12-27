@@ -3,6 +3,7 @@ package com.ad_astranautics.core.mixin.client;
 import com.ad_astranautics.core.client.ClientAtmosphereEvents;
 import com.ad_astranautics.core.client.ShipSeatCameraState;
 import com.ad_astranautics.core.util.SpaceUtil;
+import dev.simulated_team.simulated.SimulatedClient;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -40,6 +41,9 @@ public class ClientPacketListenerMixin {
         ClientAtmosphereEvents.isSeamlessTransition = seamless;
         if (!from.equals(to)) {
             ShipSeatCameraState.beginDimensionTransition();
+            if (SimulatedClient.PHYSICS_STAFF_CLIENT_HANDLER != null) {
+                ((PhysicsStaffClientHandlerAccessor) (Object) SimulatedClient.PHYSICS_STAFF_CLIENT_HANDLER).ad_astranautics$reset();
+            }
         }
     }
 

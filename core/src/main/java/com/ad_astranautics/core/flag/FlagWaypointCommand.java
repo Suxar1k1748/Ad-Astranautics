@@ -57,7 +57,8 @@ public final class FlagWaypointCommand {
                                             false
                                     );
                                     for (FlagWaypointView view : list) {
-                                        Component line = Component.literal("• " + view.name())
+                                        Component line = Component.literal("• ")
+                                                .append(FlagWaypointManager.displayNameComponent(view.name()))
                                                 .withStyle(s -> s.withColor(TextColor.fromRgb(view.colorRgb())))
                                                 .append(Component.literal(" (" + view.dim().location().getPath() + ", ")
                                                         .withStyle(ChatFormatting.GRAY))

@@ -3,6 +3,7 @@ package com.ad_astranautics.core.gravity;
 import com.ad_astranautics.core.CorePhysicsBridge;
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.mixin.adastra.GravityNormalizerBlockEntityAccessor;
+import com.ad_astranautics.core.orbit.OrbitalMechanics;
 import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
 import com.ad_astranautics.core.util.PhysicsStaffTracker;
@@ -102,6 +103,9 @@ public class GravityFieldManager {
     }
 
     public static GravityFieldResult getGravityFieldAt(Level level, Vec3 worldPos) {
+        if (level == null || worldPos == null) {
+            return new GravityFieldResult(1.0f, new Vector3d(0, -1, 0), null, false);
+        }
         if (PlotGridConstants.isPlotGridBlock(worldPos.x, worldPos.z)) {
             BlockPos rawPlotPos = BlockPos.containing(worldPos);
             SubLevel sub = Sable.HELPER.getContaining(level, (Vec3i) rawPlotPos);
@@ -195,7 +199,11 @@ public class GravityFieldManager {
         Vector3d boxCenter = box != null ? box.center() : null;
         double shipRadius = boxRadius(box);
 
-        Vector3dc comLocal = subLevel.getMassTracker().getCenterOfMass();
+        var massTracker = subLevel.getMassTracker();
+        if (massTracker == null) {
+            return;
+        }
+        Vector3dc comLocal = massTracker.getCenterOfMass();
         Vector3d worldCenterVec = comLocal != null
                 ? subLevel.logicalPose().transformPosition(comLocal, new Vector3d())
                 : new Vector3d(subLevel.logicalPose().position());
@@ -258,6 +266,9 @@ public class GravityFieldManager {
 
         if (externalNormalizer != null) {
             targetAcceleration.set(resolveDownDirection(externalShip)).mul(11.0 * externalNormalizer.targetGravity());
+            if (SpaceUtil.isSpaceLevel(level)) {
+                OrbitalMechanics.notifyExternalThrust(subLevel.getUniqueId(), 1.0, level.getGameTime());
+            }
         } else if (onBoardNormalizer != null) {
             if (baseDimensionGravity.lengthSquared() > 1e-4) {
                 targetAcceleration.set(resolveDownDirection(subLevel)).mul(11.0 * onBoardNormalizer.targetGravity());
@@ -270,7 +281,7 @@ public class GravityFieldManager {
 
         Vector3d deltaA = targetAcceleration.sub(baseDimensionGravity, new Vector3d());
         if (deltaA.lengthSquared() > 1e-5) {
-            double mass = subLevel.getMassTracker().getMass();
+            double mass = massTracker.getMass();
             Vector3d globalImpulse = deltaA.mul(mass * timeStep, new Vector3d());
             Vector3d localImpulse = subLevel.logicalPose().orientation().transformInverse(globalImpulse, new Vector3d());
 

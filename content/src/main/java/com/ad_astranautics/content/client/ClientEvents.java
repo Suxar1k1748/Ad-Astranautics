@@ -146,7 +146,7 @@ public class ClientEvents {
                 Vec3 enginePos = null;
                 ClientSubLevel csl = Sable.HELPER.getContainingClient(engine.getBlockPos());
                 if (csl != null && csl.getLevel() == currentLevel) {
-                    enginePos = engine.getRenderWorldPosition();
+                    enginePos = SteelEngineClientHelper.getRenderWorldPosition(engine, (float) event.getPartialTick());
                 } else if (engine.getLevel() == currentLevel) {
                     enginePos = engine.getBlockPos().getCenter();
                 } else {
@@ -181,20 +181,20 @@ public class ClientEvents {
                 if (power <= 8) {
 
                     maxDist = 3.0;
-                    minStrength = 0.1f;
-                    maxStrength = 0.2f;
+                    minStrength = 0.05f;
+                    maxStrength = 0.12f;
                     rangeFraction = (power - 5) / 3.0f;
                 } else if (power <= 12) {
 
-                    maxDist = 5.0;
-                    minStrength = 0.3f;
-                    maxStrength = 0.5f;
+                    maxDist = 4.5;
+                    minStrength = 0.14f;
+                    maxStrength = 0.24f;
                     rangeFraction = (power - 9) / 3.0f;
                 } else {
 
-                    maxDist = 7.5;
-                    minStrength = 0.7f;
-                    maxStrength = 1.0f;
+                    maxDist = 6.5;
+                    minStrength = 0.26f;
+                    maxStrength = 0.40f;
                     rangeFraction = (power - 13) / 2.0f;
                 }
 
@@ -210,10 +210,10 @@ public class ClientEvents {
         }
 
         if (maxShake > 0.001f) {
-            float time = (float) ((currentLevel.getGameTime() + event.getPartialTick()) * 3.0);
-            float shakeYaw = (float) (Math.sin(time * 33.0) * Math.cos(time * 19.0)) * maxShake * 1.6f;
-            float shakePitch = (float) (Math.cos(time * 37.0) * Math.sin(time * 23.0)) * maxShake * 1.6f;
-            float shakeRoll = (float) (Math.sin(time * 27.0)) * maxShake * 0.9f;
+            double time = ((currentLevel.getGameTime() % 2400L) + event.getPartialTick()) * 3.0;
+            float shakeYaw = (float) (Math.sin(time * 29.0) * Math.cos(time * 17.0)) * maxShake * 0.65f;
+            float shakePitch = (float) (Math.cos(time * 31.0) * Math.sin(time * 19.0)) * maxShake * 0.65f;
+            float shakeRoll = (float) (Math.sin(time * 23.0)) * maxShake * 0.40f;
 
             event.setYaw(event.getYaw() + shakeYaw);
             event.setPitch(event.getPitch() + shakePitch);

@@ -10,9 +10,17 @@
     "worldheight.MappedRegistryAccessor",
     "worldheight.ServerHeightCompatMixin",
     "c2me.PlayerNoTickLoaderMixin",
-    "freeterraforged.ArrayPoolMixin"
+    "freeterraforged.ArrayPoolMixin",
+    "sable.Sable206HoldingChunkMapMixin",
+    "perf.ServerSpinWaitMixin"
   ],
   "client": [
+    "perf.IntegratedServerPriorityMixin",
+    "perf.lazybuffers.RenderSectionLazyBuffersMixin",
+    "perf.lazybuffers.SectionRenderDispatcherLazyBuffersMixin",
+    "perf.lazybuffers.RebuildTaskLazyBufferMixin",
+    "perf.lazybuffers.ResortTransparencyLazyBufferMixin",
+    "perf.lazybuffers.LevelRendererPerfMixin",
     "sodium.SodiumWorldRendererCompatMixin",
     "sodium.RenderSectionManagerCompatMixin",
     "sodium.VanillaSubLevelRenderDispatcherMixin",

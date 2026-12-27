@@ -44,7 +44,7 @@ public abstract class CrushingWheelControllerBlockEntitySableMixin {
         return (sub != null && !sub.isRemoved()) ? sub : null;
     }
 
-    // При поиске сущности после перезагрузки AABB в координатах плота не находит сущности в мире
+    // при поиске сущности после перезагрузки AABB в координатах плота не находит сущности в мире
     @WrapOperation(
             method = "tick",
             at = @At(
@@ -67,7 +67,7 @@ public abstract class CrushingWheelControllerBlockEntitySableMixin {
         return original.call(level, except, localBox, predicate);
     }
 
-    // Точная OBB проверка удерживаемой сущности: убираем ложное удержание/урон из-за раздутия повёрнутого AABB
+    // точная OBB-проверка удерживаемой сущности убирает ложное удержание и урон от раздутия повёрнутого AABB
     @WrapOperation(
             method = "tick",
             at = @At(
@@ -142,7 +142,7 @@ public abstract class CrushingWheelControllerBlockEntitySableMixin {
         original.call(entity, localMotion);
     }
 
-    // Телепорт на выход при смерти в колёсах не должен уносить сущность на координаты сетки плота (20 млн блоков)
+    // телепорт на выход при смерти в колёсах не должен уносить сущность в сетку плотов (~20 млн блоков)
     @WrapOperation(
             method = "tick",
             at = @At(

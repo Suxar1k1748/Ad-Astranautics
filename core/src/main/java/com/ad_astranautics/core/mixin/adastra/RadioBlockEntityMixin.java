@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(value = RadioBlockEntity.class, remap = false)
 public abstract class RadioBlockEntityMixin {
 
-    // Радио рассылает ClientboundPlayStationPacket игрокам в радиусе от pos: для плота ищем игроков вокруг мировой позиции корабля
+    // радио рассылает ClientboundPlayStationPacket игрокам в радиусе от pos: для плота ищем вокруг мировой позиции корабля
     @WrapOperation(
             method = "setRadioUrl",
             at = @At(

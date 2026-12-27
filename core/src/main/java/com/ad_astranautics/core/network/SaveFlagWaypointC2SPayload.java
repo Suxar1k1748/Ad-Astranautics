@@ -13,13 +13,17 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public record SaveFlagWaypointC2SPayload(
         ResourceKey<Level> storageDim,
         BlockPos upperPos,
         String blockId,
         int colorRgb,
         String name,
-        int maxDistance
+        int maxDistance,
+        List<ResourceLocation> visibleDimensions
 ) implements CustomPacketPayload {
 
     public static final Type<SaveFlagWaypointC2SPayload> ID =
@@ -37,17 +41,26 @@ public record SaveFlagWaypointC2SPayload(
         buf.writeInt(payload.colorRgb());
         buf.writeUtf(payload.name(), FlagWaypointPresets.MAX_NAME_LENGTH);
         buf.writeInt(payload.maxDistance());
+        List<ResourceLocation> dims = payload.visibleDimensions() != null ? payload.visibleDimensions() : List.of();
+        buf.writeVarInt(dims.size());
+        for (ResourceLocation d : dims) {
+            buf.writeResourceLocation(d);
+        }
     }
 
     private static SaveFlagWaypointC2SPayload decode(FriendlyByteBuf buf) {
-        return new SaveFlagWaypointC2SPayload(
-                buf.readResourceKey(Registries.DIMENSION),
-                buf.readBlockPos(),
-                buf.readUtf(128),
-                buf.readInt(),
-                buf.readUtf(FlagWaypointPresets.MAX_NAME_LENGTH),
-                buf.readInt()
-        );
+        ResourceKey<Level> storageDim = buf.readResourceKey(Registries.DIMENSION);
+        BlockPos upperPos = buf.readBlockPos();
+        String blockId = buf.readUtf(128);
+        int colorRgb = buf.readInt();
+        String name = buf.readUtf(FlagWaypointPresets.MAX_NAME_LENGTH);
+        int dist = buf.readInt();
+        int count = Math.max(0, Math.min(buf.readVarInt(), 256));
+        List<ResourceLocation> dims = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            dims.add(buf.readResourceLocation());
+        }
+        return new SaveFlagWaypointC2SPayload(storageDim, upperPos, blockId, colorRgb, name, dist, List.copyOf(dims));
     }
 
     @Override
@@ -66,7 +79,8 @@ public record SaveFlagWaypointC2SPayload(
                         payload.colorRgb(),
                         payload.name(),
                         payload.maxDistance(),
-                        false
+                        false,
+                        payload.visibleDimensions()
                 );
             }
         });

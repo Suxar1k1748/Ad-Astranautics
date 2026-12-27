@@ -3,6 +3,13 @@ package com.ad_astranautics.core.client;
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.orbit.OrbitManager;
 import com.ad_astranautics.core.orbit.PlanetFrame;
+import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.companion.math.Pose3d;
+import dev.ryanhcode.sable.sublevel.ClientSubLevel;
+import dev.ryanhcode.sable.sublevel.SubLevel;
+import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
+import com.ad_astranautics.core.sable.bridge.SubLevelContainerBridge;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -532,7 +539,7 @@ public class SpaceSkyRenderer {
             return;
         }
         Entity vehicle = camera.getEntity();
-        Vec3 motion = vehicle != null ? vehicle.getDeltaMovement() : Vec3.ZERO;
+        Vec3 motion = resolveCameraWorldMotion(vehicle);
 
         float targetRealSpeed = (float) (motion.length() * 20.0);
         long currentTime = System.currentTimeMillis();
@@ -565,6 +572,57 @@ public class SpaceSkyRenderer {
                 dustOriginZ = wrapMod(dustOriginZ + rawDustMotion.z * dustAdvectSpeed * dt, 64.0);
             }
         }
+    }
+
+    private static Vec3 resolveCameraWorldMotion(Entity vehicle) {
+        if (vehicle == null) {
+            return Vec3.ZERO;
+        }
+        Vec3 motion = vehicle.getDeltaMovement();
+        if (vehicle.level() == null) {
+            return motion;
+        }
+        SubLevel ship = resolveCameraShip(vehicle);
+        if (ship instanceof ClientSubLevel csl && !csl.isRemoved() && csl.getLevel() == vehicle.level()) {
+            Pose3d currPose = csl.logicalPose();
+            Pose3d prevPose = new Pose3d(csl.lastPose());
+            if (prevPose.rotationPoint().lengthSquared() <= 0.0 && currPose.rotationPoint().lengthSquared() > 0.0) {
+                prevPose.rotationPoint().set(currPose.rotationPoint());
+            }
+            Vec3 worldPos = vehicle.position();
+            Vec3 localPt = currPose.transformPositionInverse(worldPos);
+            Vec3 prevWorld = prevPose.transformPosition(localPt);
+            Vec3 shipStep = worldPos.subtract(prevWorld);
+            double stepSq = shipStep.lengthSqr();
+            if (Double.isFinite(stepSq) && stepSq > 1e-8 && stepSq < 100_000.0 * 100_000.0) {
+                motion = motion.add(shipStep);
+            }
+        }
+        return motion;
+    }
+
+    private static SubLevel resolveCameraShip(Entity entity) {
+        SubLevel ship = Sable.HELPER.getVehicleSubLevel(entity);
+        if (ship != null && !ship.isRemoved() && ship.getLevel() == entity.level()) {
+            return ship;
+        }
+        ship = Sable.HELPER.getTrackingSubLevel(entity);
+        if (ship != null && !ship.isRemoved() && ship.getLevel() == entity.level()) {
+            return ship;
+        }
+        if (entity instanceof ShipSeatExtension seat && seat.ad_astranautics$isBoundToShip()) {
+            var shipUuid = seat.ad_astranautics$getShipUuid();
+            if (shipUuid != null) {
+                SubLevelContainer container = SubLevelContainer.getContainer(entity.level());
+                if (container instanceof SubLevelContainerBridge bridge) {
+                    return bridge.ad_astranautics$getSubLevel(shipUuid);
+                }
+                if (container != null) {
+                    return container.getSubLevel(shipUuid);
+                }
+            }
+        }
+        return null;
     }
 
     private static float computeGazeDt() {
@@ -1275,9 +1333,10 @@ public class SpaceSkyRenderer {
 
                 Camera cam = mc.gameRenderer != null ? mc.gameRenderer.getMainCamera() : null;
                 double camY = cam != null ? cam.getPosition().y : 64.0;
+                double startVisualY = PlanetFrame.surfaceVisualStartY(host);
                 double entryY = PlanetFrame.resolvedVisualEntryY(host);
                 double altT = Mth.clamp(
-                        (camY - PlanetFrame.SURFACE_VISUAL_START_Y) / Math.max(100.0, entryY - PlanetFrame.SURFACE_VISUAL_START_Y),
+                        (camY - startVisualY) / Math.max(100.0, entryY - startVisualY),
                         0.0, 1.0
                 );
                 float altSmooth = (float) (altT * altT * (3.0 - 2.0 * altT));

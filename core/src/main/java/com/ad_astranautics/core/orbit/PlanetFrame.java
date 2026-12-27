@@ -200,6 +200,12 @@ public final class PlanetFrame {
 
     private static Quaterniond frameRotationForSpin(CubeFace face, OrbitManager.Planet planet, double spinRad) {
         CubeFace safeFace = face != null ? face : CubeFace.TOP;
+        if (safeFace == CubeFace.TOP && planet != null && "moon".equals(planet.name)) {
+            return new Quaterniond()
+                    .rotateZ(Math.toRadians(planet.roll))
+                    .rotateX(Math.toRadians(planet.tilt))
+                    .mul(safeFace.faceRotation());
+        }
         if (safeFace.isVertical() || planet == null) {
             return safeFace.faceRotation();
         }
@@ -267,29 +273,44 @@ public final class PlanetFrame {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
+    public static double surfaceVisualStartY(@Nullable OrbitManager.Planet planet) {
+        return planet != null ? Math.max(SURFACE_VISUAL_START_Y, planet.visualStartY) : SURFACE_VISUAL_START_Y;
+    }
+
+    public static double[] diurnalFadeRange(@Nullable OrbitManager.Planet planet) {
+        double startVisualY = surfaceVisualStartY(planet);
+        double entryY = resolvedVisualEntryY(planet);
+        double fadeStart = Math.max(startVisualY + 200.0, entryY - 1200.0);
+        double fadeEnd = Math.max(fadeStart + 200.0, entryY - 400.0);
+        return new double[] { fadeStart, fadeEnd };
+    }
+
     public static double resolvedVisualEntryY(OrbitManager.Planet planet) {
+        double startY = surfaceVisualStartY(planet);
         double exitY = resolvedVisualExitY(planet);
-        return planet != null ? Mth.clamp(planet.entryHeight, SURFACE_VISUAL_START_Y + 200.0, exitY - 50.0) : 1800.0;
+        return planet != null ? Mth.clamp(planet.entryHeight, startY + 200.0, exitY - 50.0) : 1800.0;
     }
 
     public static double resolvedVisualExitY(OrbitManager.Planet planet) {
-        return planet != null ? Math.max(SURFACE_VISUAL_START_Y + 400.0, planet.exitHeight) : 2000.0;
+        double startY = surfaceVisualStartY(planet);
+        return planet != null ? Math.max(startY + 400.0, planet.exitHeight) : 2000.0;
     }
 
     public static double surfaceVisualAltitudeOffset(OrbitManager.Planet planet, double camY) {
+        double startY = surfaceVisualStartY(planet);
         double exitY = resolvedVisualExitY(planet);
         double entryY = resolvedVisualEntryY(planet);
         if (camY <= entryY) {
-            double t = Mth.clamp((camY - SURFACE_VISUAL_START_Y) / (entryY - SURFACE_VISUAL_START_Y), 0.0, 1.0);
+            double t = Mth.clamp((camY - startY) / Math.max(1.0, entryY - startY), 0.0, 1.0);
             return Mth.lerp(t, SURFACE_VISUAL_CLOSE_ALTITUDE, ENTRY_ALTITUDE_OFFSET);
         }
-        double t = Mth.clamp((camY - entryY) / (exitY - entryY), 0.0, 1.0);
+        double t = Mth.clamp((camY - entryY) / Math.max(1.0, exitY - entryY), 0.0, 1.0);
         return Mth.lerp(t, ENTRY_ALTITUDE_OFFSET, SPAWN_ALTITUDE_OFFSET);
     }
 
     public static double effectiveExitHeight(OrbitManager.Planet planet, @Nullable LevelHeightAccessor level) {
         double base = resolvedVisualExitY(planet);
-        if (level != null) {
+        if (level != null && !OrbitManager.isSessionIgnoreHeightClamp()) {
             return Math.max(base, level.getMaxBuildHeight() + 256.0);
         }
         return base;
@@ -301,15 +322,20 @@ public final class PlanetFrame {
     }
 
     public static double planetArrivalY(OrbitManager.Planet planet, double entrySurfaceDist, @Nullable LevelHeightAccessor destLevel) {
+        double startY = surfaceVisualStartY(planet);
         double entryY = resolvedVisualEntryY(planet);
         if (!Double.isFinite(entrySurfaceDist)) {
-            return destLevel != null ? Math.max(entryY, destLevel.getMaxBuildHeight() + 128.0) : entryY;
+            return destLevel != null && !OrbitManager.isSessionIgnoreHeightClamp()
+                    ? Math.max(entryY, destLevel.getMaxBuildHeight() + 128.0)
+                    : entryY;
         }
         double d = Mth.clamp(entrySurfaceDist, SURFACE_VISUAL_CLOSE_ALTITUDE, ENTRY_ALTITUDE_OFFSET);
         double t = (d - SURFACE_VISUAL_CLOSE_ALTITUDE) / Math.max(1.0, ENTRY_ALTITUDE_OFFSET - SURFACE_VISUAL_CLOSE_ALTITUDE);
-        double solvedY = Mth.lerp(t, SURFACE_VISUAL_START_Y, entryY);
-        double clamped = Mth.clamp(solvedY, Math.max(SURFACE_VISUAL_START_Y + 200.0, entryY - 120.0), entryY);
-        return destLevel != null ? Math.max(clamped, destLevel.getMaxBuildHeight() + 128.0) : clamped;
+        double solvedY = Mth.lerp(t, startY, entryY);
+        double clamped = Mth.clamp(solvedY, Math.max(startY + 200.0, entryY - 120.0), entryY);
+        return destLevel != null && !OrbitManager.isSessionIgnoreHeightClamp()
+                ? Math.max(clamped, destLevel.getMaxBuildHeight() + 128.0)
+                : clamped;
     }
 
     public static Vector3d relativeCubeCenterInPlanetDim(OrbitManager.Planet planet, FaceState state, double camX, double camY, double camZ) {

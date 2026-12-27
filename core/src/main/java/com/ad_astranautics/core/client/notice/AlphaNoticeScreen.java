@@ -34,6 +34,14 @@ public class AlphaNoticeScreen extends Screen {
     private static final float CHANGELOG_TOGGLE_DURATION_MS = 240.0f;
     private static final int ENTRY_HEADER_H = 15;
     private static final int ENTRY_GAP = 5;
+    private static final int ITEM_GAP = 10;
+    private static final int OLD_SECTION_GAP = 32;
+    private static final String DATAPACK_EXAMPLE_ITEM = "ad_astranautics.alpha_notice.changelog.v0_3_0.item3";
+    private static final String HACKY_WALK_ITEM = "ad_astranautics.alpha_notice.changelog.v0_3_0.item7";
+    private static final long EXAMPLE_CYCLE_MS = 10_000L;
+    private static final String[] EXAMPLE_PLANETS = { "earth", "moon", "mars", "venus", "mercury", "glacio" };
+    private static final int[] EXAMPLE_EXITS = { 3000, 1700, 2400, 2600, 2200, 2600 };
+    private static final int[] EXAMPLE_ENTRIES = { 2800, 1550, 2200, 2400, 2000, 2400 };
 
     @Nullable
     private final Screen parent;
@@ -53,10 +61,26 @@ public class AlphaNoticeScreen extends Screen {
 
     private static final List<ChangelogEntry> CHANGELOG_ENTRIES = List.of(
             new ChangelogEntry(
+                    "0.3.0",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.title",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.date",
+                    true,
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.item1",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.item2",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.item3",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.item4",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.item5",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.item6",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.item7",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.item8",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.item9",
+                    "ad_astranautics.alpha_notice.changelog.v0_3_0.item11"
+            ),
+            new ChangelogEntry(
                     "0.2.1",
                     "ad_astranautics.alpha_notice.changelog.v0_2_1.title",
                     "ad_astranautics.alpha_notice.changelog.v0_2_1.date",
-                    true,
+                    false,
                     "ad_astranautics.alpha_notice.changelog.v0_2_1.item1",
                     "ad_astranautics.alpha_notice.changelog.v0_2_1.item2",
                     "ad_astranautics.alpha_notice.changelog.v0_2_1.item3"
@@ -111,7 +135,39 @@ public class AlphaNoticeScreen extends Screen {
     private double dragStartMouseY = 0.0;
     private float dragStartScroll = 0.0f;
 
+    // координаты кликабельных элементов внутри скролла (пересчитываются при отрисовке)
+    private int exampleBtnX = -1, exampleBtnY = -1, exampleBtnW = 0, exampleBtnH = 0;
+    private int hackyHelpX = -1, hackyHelpY = -1, hackyHelpSize = 9;
+    private boolean hasHackyHelp = false;
+    private int oldLabelX = -1, oldLabelY = -1, oldLabelW = 0, oldLabelH = 0;
+    private int oldLinkX = -1, oldLinkY = -1, oldLinkW = 0, oldLinkH = 0;
+    private boolean examplePopupOpen = false;
+    private int popupX, popupY, popupW, popupH;
+    private int popupCloseX, popupCloseY, popupCloseSize = 11;
+
+    private static final float UPDATE_POPUP_DURATION_MS = 220.0f;
+    @Nullable
+    private AlphaNoticeTitleButtonHandler.AvailableUpdate pendingUpdate;
+    private boolean updatePopupOpen = false;
+    private long updatePopupOpenMs = 0L;
+    private boolean updateDontNotifyChecked = false;
+    private int upX, upY, upW, upH;
+    private int upCloseX, upCloseY, upCloseSize = 11;
+    private int upCheckX, upCheckY, upCheckW, upCheckH;
+    private int upOpenBtnX, upOpenBtnY, upOpenBtnW, upOpenBtnH;
+    private int upContBtnX, upContBtnY, upContBtnW, upContBtnH;
+
     public AlphaNoticeScreen(@Nullable Screen parent, boolean openedFromButton, float originX, float originY) {
+        this(parent, openedFromButton, originX, originY, null);
+    }
+
+    public AlphaNoticeScreen(
+            @Nullable Screen parent,
+            boolean openedFromButton,
+            float originX,
+            float originY,
+            @Nullable AlphaNoticeTitleButtonHandler.AvailableUpdate availableUpdate
+    ) {
         super(Component.translatable("ad_astranautics.alpha_notice.header"));
         this.parent = parent;
         this.openedFromButton = openedFromButton;
@@ -122,6 +178,38 @@ public class AlphaNoticeScreen extends Screen {
         this.unseenVersion = Config.hasUnseenNoticeVersion(currentVersion) ? currentVersion : null;
         this.hasExactChangelogMatch = this.unseenVersion != null && CHANGELOG_ENTRIES.stream()
                 .anyMatch(entry -> AlphaNoticeInfo.matchesChangelogVersion(this.unseenVersion, entry.versionPrefix()));
+        if (availableUpdate != null) {
+            this.pendingUpdate = availableUpdate;
+            this.updatePopupOpen = true;
+            this.updatePopupOpenMs = 0L;
+        }
+        // актуальную версию в списке изменений держим открытой по умолчанию
+        if (changelogExpanded.length > 0) {
+            changelogExpanded[0] = true;
+            changelogRawProgress[0] = 1.0f;
+        }
+    }
+
+    public void showUpdatePopup(AlphaNoticeTitleButtonHandler.AvailableUpdate update) {
+        if (update == null || closing) {
+            return;
+        }
+        this.examplePopupOpen = false;
+        this.pendingUpdate = update;
+        this.updatePopupOpen = true;
+        this.updatePopupOpenMs = 0L;
+        this.updateDontNotifyChecked = false;
+    }
+
+    private void applyUpdateDontNotifyIfChecked() {
+        if (updateDontNotifyChecked) {
+            Config.setUpdatePopupDisabled(true);
+        }
+    }
+
+    private void dismissUpdatePopup() {
+        applyUpdateDontNotifyIfChecked();
+        updatePopupOpen = false;
     }
 
     @Override
@@ -163,6 +251,20 @@ public class AlphaNoticeScreen extends Screen {
                 b -> startClosing()
         );
         addRenderableWidget(topCloseBtn);
+
+        Component newCfLabel = Component.translatable("ad_astranautics.alpha_notice.new_page_link");
+        int newCfW = font.width(newCfLabel) + 10;
+        HologramButton newCfBtn = new HologramButton(
+                panelLeft + panelW - 26 - newCfW,
+                panelTop + 7,
+                newCfW,
+                12,
+                newCfLabel,
+                false,
+                b -> ConfirmLinkScreen.confirmLinkNow(this, AlphaNoticeInfo.NEW_CURSEFORGE_URL)
+        );
+        newCfBtn.setTooltip(Tooltip.create(Component.literal(AlphaNoticeInfo.NEW_CURSEFORGE_URL)));
+        addRenderableWidget(newCfBtn);
 
         int btnY = panelTop + panelH - 29;
         int btnAreaX = panelLeft + innerLeft + 8;
@@ -251,7 +353,18 @@ public class AlphaNoticeScreen extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (updatePopupOpen) {
+                dismissUpdatePopup();
+                return true;
+            }
+            if (examplePopupOpen) {
+                examplePopupOpen = false;
+                return true;
+            }
             startClosing();
+            return true;
+        }
+        if (updatePopupOpen || examplePopupOpen) {
             return true;
         }
         if (changelogMaxScroll > 0) {
@@ -277,6 +390,9 @@ public class AlphaNoticeScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (updatePopupOpen || examplePopupOpen) {
+            return true;
+        }
         if (changelogMaxScroll > 0 && !closing) {
             double lx = mouseX - panelLeft;
             double ly = mouseY - panelTop;
@@ -293,6 +409,61 @@ public class AlphaNoticeScreen extends Screen {
         if (button == 0 && !closing) {
             double lx = mouseX - panelLeft;
             double ly = mouseY - panelTop;
+
+            if (updatePopupOpen && pendingUpdate != null) {
+                if (upW <= 0) {
+                    return true;
+                }
+                boolean inside = lx >= upX && lx <= upX + upW && ly >= upY && ly <= upY + upH;
+                boolean onClose = lx >= upCloseX && lx <= upCloseX + upCloseSize
+                        && ly >= upCloseY && ly <= upCloseY + upCloseSize;
+                boolean onCheck = lx >= upCheckX && lx <= upCheckX + upCheckW
+                        && ly >= upCheckY && ly <= upCheckY + upCheckH;
+                boolean onOpen = lx >= upOpenBtnX && lx <= upOpenBtnX + upOpenBtnW
+                        && ly >= upOpenBtnY && ly <= upOpenBtnY + upOpenBtnH;
+                boolean onCont = lx >= upContBtnX && lx <= upContBtnX + upContBtnW
+                        && ly >= upContBtnY && ly <= upContBtnY + upContBtnH;
+                if (onCheck) {
+                    updateDontNotifyChecked = !updateDontNotifyChecked;
+                    playClick(updateDontNotifyChecked ? 1.15f : 0.9f);
+                } else if (onOpen) {
+                    String targetUrl = pendingUpdate.url();
+                    dismissUpdatePopup();
+                    playClick(1.1f);
+                    ConfirmLinkScreen.confirmLinkNow(this, targetUrl);
+                } else if (onCont || onClose || !inside) {
+                    dismissUpdatePopup();
+                    playClick(0.9f);
+                }
+                return true;
+            }
+
+            if (examplePopupOpen) {
+                boolean insidePopup = lx >= popupX && lx <= popupX + popupW && ly >= popupY && ly <= popupY + popupH;
+                boolean onClose = lx >= popupCloseX && lx <= popupCloseX + popupCloseSize
+                        && ly >= popupCloseY && ly <= popupCloseY + popupCloseSize;
+                if (!insidePopup || onClose) {
+                    examplePopupOpen = false;
+                    playClick(0.9f);
+                }
+                return true;
+            }
+
+            if (lx >= clipLeft && lx <= clipRight && ly >= clipTop && ly <= clipBottom) {
+                if (exampleBtnW > 0 && lx >= exampleBtnX && lx <= exampleBtnX + exampleBtnW
+                        && ly >= exampleBtnY && ly <= exampleBtnY + exampleBtnH) {
+                    examplePopupOpen = true;
+                    playClick(1.2f);
+                    return true;
+                }
+                if (oldLinkW > 0 && lx >= oldLinkX && lx <= oldLinkX + oldLinkW
+                        && ly >= oldLinkY && ly <= oldLinkY + oldLinkH) {
+                    playClick(1.05f);
+                    ConfirmLinkScreen.confirmLinkNow(this, AlphaNoticeInfo.OLD_CURSEFORGE_URL);
+                    return true;
+                }
+            }
+
             if (changelogMaxScroll > 0 && lx >= changelogRight - 8 && lx <= changelogRight && ly >= clipTop && ly <= clipBottom) {
                 int viewH = Math.max(16, clipBottom - clipTop);
                 int thumbH = Math.max(16, Math.round(viewH * (viewH / (float) (viewH + changelogMaxScroll))));
@@ -316,19 +487,24 @@ public class AlphaNoticeScreen extends Screen {
                 for (int i = 0; i < CHANGELOG_ENTRIES.size(); i++) {
                     if (ly >= y && ly < y + ENTRY_HEADER_H) {
                         changelogExpanded[i] = !changelogExpanded[i];
-                        if (minecraft != null) {
-                            minecraft.getSoundManager().play(
-                                    SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, changelogExpanded[i] ? 1.15f : 0.9f)
-                            );
-                        }
+                        playClick(changelogExpanded[i] ? 1.15f : 0.9f);
                         return true;
                     }
                     int fullBodyH = computeEntryBodyHeight(CHANGELOG_ENTRIES.get(i), contentW);
                     y += ENTRY_HEADER_H + Math.round(fullBodyH * easeInOutCubic(changelogRawProgress[i])) + ENTRY_GAP;
+                    if (i == 0) {
+                        y += OLD_SECTION_GAP;
+                    }
                 }
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    private void playClick(float pitch) {
+        if (minecraft != null) {
+            minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, pitch));
+        }
     }
 
     @Override
@@ -448,20 +624,63 @@ public class AlphaNoticeScreen extends Screen {
 
         pose.pushPose();
         pose.translate(-panelLeft, -panelTop, 0.0f);
-        int localMouseX = animT >= 0.99f ? mouseX : -1000;
-        int localMouseY = animT >= 0.99f ? mouseY : -1000;
+        int localMouseX = (animT >= 0.99f && !examplePopupOpen && !updatePopupOpen) ? mouseX : -1000;
+        int localMouseY = (animT >= 0.99f && !examplePopupOpen && !updatePopupOpen) ? mouseY : -1000;
         for (Renderable renderable : this.renderables) {
             renderable.render(gg, localMouseX, localMouseY, partialTick);
         }
         pose.popPose();
 
+        // сбрасываем буфер перед попапом, чтобы текст заднего окна не просвечивал сквозь него
+        if (updatePopupOpen && pendingUpdate != null && animT >= 0.99f && !closing) {
+            gg.flush();
+            renderUpdatePopup(gg, now, animT, mouseX - panelLeft, mouseY - panelTop);
+        } else if (examplePopupOpen && animT >= 0.99f && !closing) {
+            gg.flush();
+            renderDatapackExamplePopup(gg, now, animT, mouseX - panelLeft, mouseY - panelTop);
+        }
+
         pose.popPose();
 
-        if (animT >= 0.99f && !closing && minecraft != null) {
-            for (Renderable r : this.renderables) {
-                if (r instanceof HologramButton hb && hb.isHoveredOrFocused() && hb.getTooltip() != null) {
-                    setTooltipForNextRenderPass(hb.getTooltip().toCharSequence(minecraft));
-                    break;
+        if (animT >= 0.99f && !closing && updatePopupOpen && pendingUpdate != null && minecraft != null) {
+            double lx = mouseX - panelLeft;
+            double ly = mouseY - panelTop;
+            if (lx >= upCheckX && lx <= upCheckX + upCheckW && ly >= upCheckY && ly <= upCheckY + upCheckH) {
+                setTooltipForNextRenderPass(font.split(
+                        Component.translatable("ad_astranautics.alpha_notice.update.dont_notify_tooltip"), 220));
+            } else if (lx >= upOpenBtnX && lx <= upOpenBtnX + upOpenBtnW && ly >= upOpenBtnY && ly <= upOpenBtnY + upOpenBtnH) {
+                setTooltipForNextRenderPass(Component.literal(pendingUpdate.url()));
+            }
+        } else if (animT >= 0.99f && !closing && !examplePopupOpen && minecraft != null) {
+            boolean showed = false;
+            double lx = mouseX - panelLeft;
+            double ly = mouseY - panelTop;
+            boolean inClip = lx >= clipLeft && lx <= clipRight && ly >= clipTop && ly <= clipBottom;
+            if (inClip && hasHackyHelp && lx >= hackyHelpX && lx <= hackyHelpX + hackyHelpSize
+                    && ly >= hackyHelpY && ly <= hackyHelpY + hackyHelpSize) {
+                setTooltipForNextRenderPass(font.split(
+                        Component.translatable("ad_astranautics.alpha_notice.item7_note_tooltip"), 200));
+                showed = true;
+            } else if (inClip && oldLabelW > 0 && lx >= oldLabelX && lx <= oldLabelX + oldLabelW
+                    && ly >= oldLabelY && ly <= oldLabelY + oldLabelH) {
+                setTooltipForNextRenderPass(font.split(
+                        Component.translatable("ad_astranautics.alpha_notice.old_versions_tooltip"), 220));
+                showed = true;
+            } else if (inClip && oldLinkW > 0 && lx >= oldLinkX && lx <= oldLinkX + oldLinkW
+                    && ly >= oldLinkY && ly <= oldLinkY + oldLinkH) {
+                setTooltipForNextRenderPass(Component.literal(AlphaNoticeInfo.OLD_CURSEFORGE_URL));
+                showed = true;
+            } else if (inClip && exampleBtnW > 0 && lx >= exampleBtnX && lx <= exampleBtnX + exampleBtnW
+                    && ly >= exampleBtnY && ly <= exampleBtnY + exampleBtnH) {
+                setTooltipForNextRenderPass(Component.translatable("ad_astranautics.alpha_notice.example_tooltip"));
+                showed = true;
+            }
+            if (!showed) {
+                for (Renderable r : this.renderables) {
+                    if (r instanceof HologramButton hb && hb.isHoveredOrFocused() && hb.getTooltip() != null) {
+                        setTooltipForNextRenderPass(hb.getTooltip().toCharSequence(minecraft));
+                        break;
+                    }
                 }
             }
         }
@@ -657,11 +876,20 @@ public class AlphaNoticeScreen extends Screen {
     private int computeEntryBodyHeight(ChangelogEntry entry, int contentW) {
         int wrapW = Math.max(40, contentW - 10);
         int bodyH = 4;
-        for (String itemKey : entry.noteKeys()) {
+        String[] keys = entry.noteKeys();
+        for (int idx = 0; idx < keys.length; idx++) {
+            String itemKey = keys[idx];
             List<FormattedCharSequence> lines = font.split(formatChangelogNote(itemKey), wrapW);
-            bodyH += lines.size() * 10 + 2;
+            int itemH = lines.size() * 10;
+            if (DATAPACK_EXAMPLE_ITEM.equals(itemKey)) {
+                itemH += 13;
+            }
+            if (idx + 1 < keys.length) {
+                itemH += ITEM_GAP;
+            }
+            bodyH += itemH;
         }
-        return bodyH + 2;
+        return bodyH + 4;
     }
 
     private static float easeInOutCubic(float t) {
@@ -684,6 +912,9 @@ public class AlphaNoticeScreen extends Screen {
             totalH += ENTRY_HEADER_H + Math.round(fullBodyH * eased);
             if (i + 1 < CHANGELOG_ENTRIES.size()) {
                 totalH += ENTRY_GAP;
+                if (i == 0) {
+                    totalH += OLD_SECTION_GAP;
+                }
             }
         }
         changelogMaxScroll = Math.max(0, totalH - viewH);
@@ -715,12 +946,17 @@ public class AlphaNoticeScreen extends Screen {
         int sRight = Math.round(panelCenterX + (clipRight - panelW * 0.5f) * scaleX);
         int sBottom = Math.round(panelCenterY + (clipBottom - panelH * 0.5f) * scaleY);
 
+        exampleBtnW = 0;
+        hasHackyHelp = false;
+        oldLabelW = 0;
+        oldLinkW = 0;
+
         if (sRight > sLeft && sBottom > sTop) {
             int contentW = Math.max(60, clipRight - clipLeft - 2);
             int y = clipTop - Math.round(changelogScroll);
             double lx = mouseX - panelLeft;
             double ly = mouseY - panelTop;
-            boolean canHover = animT >= 0.99f && !closing && !draggingScrollbar
+            boolean canHover = animT >= 0.99f && !closing && !draggingScrollbar && !examplePopupOpen && !updatePopupOpen
                     && lx >= clipLeft && lx <= clipLeft + contentW && ly >= clipTop && ly <= clipBottom;
 
             gg.enableScissor(sLeft, sTop, sRight, sBottom);
@@ -804,10 +1040,64 @@ public class AlphaNoticeScreen extends Screen {
                                         ? applyAlpha(0xFF6AEBFF, contentAlpha)
                                         : applyAlpha(0xAA4BB4CC, contentAlpha);
                                 int wrapW = Math.max(40, contentW - 10);
-                                for (String itemKey : entry.noteKeys()) {
+                                String[] noteKeys = entry.noteKeys();
+                                for (int k = 0; k < noteKeys.length; k++) {
+                                    String itemKey = noteKeys[k];
                                     gg.fill(clipLeft + 4, textY + 3, clipLeft + 6, textY + 5, dotColor);
-                                    textY = drawWrapped(gg, formatChangelogNote(itemKey), clipLeft + 9, textY, wrapW, textColor, 10);
-                                    textY += 2;
+                                    if (HACKY_WALK_ITEM.equals(itemKey)) {
+                                        List<FormattedCharSequence> lines = font.split(formatChangelogNote(itemKey), wrapW);
+                                        int lastLineX = clipLeft + 9;
+                                        int lastLineY = textY;
+                                        for (FormattedCharSequence line : lines) {
+                                            gg.drawString(font, line, clipLeft + 9, textY, textColor, false);
+                                            lastLineX = clipLeft + 9 + font.width(line);
+                                            lastLineY = textY;
+                                            textY += 10;
+                                        }
+                                        int qx = lastLineX + 3;
+                                        int qy = lastLineY - 2;
+                                        if (qx + hackyHelpSize > clipLeft + contentW) {
+                                            qx = clipLeft + contentW - hackyHelpSize;
+                                            qy = lastLineY - 2;
+                                        }
+                                        boolean qHover = canHover && lx >= qx && lx <= qx + hackyHelpSize
+                                                && ly >= qy && ly <= qy + hackyHelpSize;
+                                        drawQuestionCircle(gg, qx, qy, contentAlpha, qHover);
+                                        if (eased > 0.7f) {
+                                            hackyHelpX = qx;
+                                            hackyHelpY = qy;
+                                            hasHackyHelp = true;
+                                        }
+                                    } else {
+                                        textY = drawWrapped(gg, formatChangelogNote(itemKey), clipLeft + 9, textY, wrapW, textColor, 10);
+                                    }
+                                    if (DATAPACK_EXAMPLE_ITEM.equals(itemKey)) {
+                                        textY += 1;
+                                        Component exLabel = Component.translatable("ad_astranautics.alpha_notice.example_label");
+                                        int exX = clipLeft + 9;
+                                        int exW = font.width(exLabel) + 14;
+                                        int exH = 10;
+                                        boolean exHover = canHover && lx >= exX && lx <= exX + exW && ly >= textY && ly <= textY + exH;
+                                        int exFill = exHover ? 0x661C6E85 : 0x3A10485A;
+                                        int exBorder = exHover ? 0xEE7CF8FF : 0x883CBAD8;
+                                        gg.fill(exX, textY, exX + exW, textY + exH, applyAlpha(exFill, contentAlpha));
+                                        gg.fill(exX, textY, exX + exW, textY + 1, applyAlpha(exBorder, contentAlpha));
+                                        gg.fill(exX, textY + exH - 1, exX + exW, textY + exH, applyAlpha(exBorder, contentAlpha));
+                                        gg.drawString(font, exLabel, exX + 3, textY + 1,
+                                                applyAlpha(exHover ? 0xFFFFFFFF : 0xFF7CF8FF, contentAlpha), false);
+                                        gg.drawString(font, Component.literal("▸"), exX + exW - 8, textY + 1,
+                                                applyAlpha(exHover ? 0xFFFFEE88 : 0xDDFFE055, contentAlpha), false);
+                                        if (eased > 0.7f) {
+                                            exampleBtnX = exX;
+                                            exampleBtnY = textY;
+                                            exampleBtnW = exW;
+                                            exampleBtnH = exH;
+                                        }
+                                        textY += 12;
+                                    }
+                                    if (k + 1 < noteKeys.length) {
+                                        textY += ITEM_GAP;
+                                    }
                                 }
                             }
 
@@ -821,6 +1111,9 @@ public class AlphaNoticeScreen extends Screen {
                     y = bodyTop + currentBodyH;
                     if (i + 1 < CHANGELOG_ENTRIES.size()) {
                         y += ENTRY_GAP;
+                        if (i == 0) {
+                            y += renderOldVersionsDivider(gg, clipLeft, y, contentW, animT, canHover, lx, ly);
+                        }
                     }
                 }
             } finally {
@@ -844,6 +1137,400 @@ public class AlphaNoticeScreen extends Screen {
         }
     }
 
+    private int renderOldVersionsDivider(
+            GuiGraphics gg, int left, int top, int width, float animT, boolean canHover, double lx, double ly
+    ) {
+        Component label = Component.translatable("ad_astranautics.alpha_notice.old_versions");
+        int lineY = top + 6;
+        int labelW = font.width(label);
+        int labelX = left + (width - labelW) / 2;
+        int labelY = top + 2;
+        boolean labelHover = canHover && lx >= labelX && lx <= labelX + labelW && ly >= labelY && ly <= labelY + 9;
+        int lineColor = applyAlpha(0x773CBAD8, animT);
+
+        gg.fill(left, lineY, Math.max(left, labelX - 4), lineY + 1, lineColor);
+        gg.fill(Math.min(left + width, labelX + labelW + 4), lineY, left + width, lineY + 1, lineColor);
+        gg.drawString(font, label, labelX, labelY,
+                applyAlpha(labelHover ? 0xFFFFFFFF : 0xFF9AD2E0, animT), false);
+
+        oldLabelX = labelX;
+        oldLabelY = labelY;
+        oldLabelW = labelW;
+        oldLabelH = 9;
+
+        Component linkText = Component.translatable("ad_astranautics.alpha_notice.old_versions_link");
+        int btnW = Math.min(width, font.width(linkText) + 16);
+        int btnH = 14;
+        int btnX = left + (width - btnW) / 2;
+        int btnY = top + 13;
+        boolean hovered = canHover && lx >= btnX && lx <= btnX + btnW && ly >= btnY && ly <= btnY + btnH;
+
+        int fill = hovered ? 0x884F2C14 : 0x55361E10;
+        int border = hovered ? 0xFFF18F3B : 0xAACC6F28;
+        gg.fill(btnX, btnY, btnX + btnW, btnY + btnH, applyAlpha(fill, animT));
+        gg.fill(btnX, btnY, btnX + btnW, btnY + 1, applyAlpha(border, animT));
+        gg.fill(btnX, btnY + btnH - 1, btnX + btnW, btnY + btnH, applyAlpha(border, animT));
+        gg.fill(btnX, btnY + 1, btnX + 1, btnY + btnH - 1, applyAlpha(border, animT));
+        gg.fill(btnX + btnW - 1, btnY + 1, btnX + btnW, btnY + btnH - 1, applyAlpha(border, animT));
+
+        int linkTx = btnX + (btnW - font.width(linkText)) / 2;
+        gg.drawString(font, linkText, linkTx, btnY + 3,
+                applyAlpha(hovered ? 0xFFFFE5CC : 0xFFF2C29B, animT), false);
+
+        oldLinkX = btnX;
+        oldLinkY = btnY;
+        oldLinkW = btnW;
+        oldLinkH = btnH;
+        return OLD_SECTION_GAP;
+    }
+
+    private void drawQuestionCircle(GuiGraphics gg, int x, int y, float alpha, boolean hovered) {
+        int border = applyAlpha(hovered ? 0xFFFFEE88 : 0xCC7CF8FF, alpha);
+        int fill = applyAlpha(hovered ? 0xEE1F5D6E : 0xCC0A2E3A, alpha);
+        int textCol = applyAlpha(hovered ? 0xFFFFFFFF : 0xFFFFE055, alpha);
+
+        gg.fill(x + 2, y, x + 7, y + 9, border);
+        gg.fill(x, y + 2, x + 9, y + 7, border);
+        gg.fill(x + 1, y + 1, x + 8, y + 8, border);
+
+        gg.fill(x + 2, y + 1, x + 7, y + 8, fill);
+        gg.fill(x + 1, y + 2, x + 8, y + 7, fill);
+
+        gg.drawString(font, "?", x + 2, y + 1, textCol, false);
+    }
+
+    private static String formatVersionTag(String version) {
+        if (version == null || version.isEmpty()) {
+            return "";
+        }
+        char first = version.charAt(0);
+        return (first == 'v' || first == 'V') ? version : "v" + version;
+    }
+
+    private void renderUpdatePopup(GuiGraphics gg, long now, float animT, double lx, double ly) {
+        AlphaNoticeTitleButtonHandler.AvailableUpdate update = pendingUpdate;
+        if (update == null) {
+            return;
+        }
+        if (updatePopupOpenMs == 0L) {
+            updatePopupOpenMs = now;
+        }
+        float rawPop = Mth.clamp((now - updatePopupOpenMs) / UPDATE_POPUP_DURATION_MS, 0.0f, 1.0f);
+        float popEase = 1.0f - (float) Math.pow(1.0f - rawPop, 3.0);
+        float popAlpha = animT * Mth.clamp(rawPop * 1.4f, 0.0f, 1.0f);
+        float popScale = Mth.lerp(popEase, 0.88f, 1.0f);
+
+        PoseStack pose = gg.pose();
+        pose.pushPose();
+        pose.translate(0.0f, 0.0f, 250.0f);
+
+        gg.fill(0, 0, panelW, panelH, applyAlpha(0x9C00070B, popAlpha));
+
+        upW = Math.min(310, panelW - 36);
+        int textMaxW = Math.max(120, upW - 24);
+        List<FormattedCharSequence> msgLines = font.split(
+                Component.translatable("ad_astranautics.alpha_notice.update.message"), textMaxW);
+
+        int msgH = msgLines.size() * 10;
+        upH = 18 + 10 + msgH + 5 + 12 + 12 + 11 + 8 + 18 + 10;
+        upX = (panelW - upW) / 2;
+        upY = (panelH - upH) / 2;
+
+        float centerX = upX + upW * 0.5f;
+        float centerY = upY + upH * 0.5f;
+        pose.pushPose();
+        pose.translate(centerX, centerY, 0.0f);
+        pose.scale(popScale, popScale, 1.0f);
+        pose.translate(-centerX, -centerY, 0.0f);
+
+        // повторяем палитру, линию сканирования и периодический глитч основного окна Глории
+        long glitchStep = now / 24L;
+        long idlePulse = now % 3400L;
+        float idleGlitch = (rawPop >= 0.99f && idlePulse < 110L) ? 0.35f : 0.0f;
+
+        gg.fill(upX, upY, upX + upW, upY + upH, applyAlpha(0xCC07232C, popAlpha));
+        gg.fill(upX + 1, upY + 19, upX + upW - 1, upY + upH - 1, applyAlpha(0x28175A6E, popAlpha));
+        gg.fill(upX + 1, upY + 1, upX + upW - 1, upY + 18, applyAlpha(0x4E23829C, popAlpha));
+        gg.fill(upX + 1, upY + 18, upX + upW - 1, upY + 19, applyAlpha(0x773CBAD8, popAlpha));
+
+        int gridCol = applyAlpha(0x2442C6E4, popAlpha);
+        for (int gx = upX + 12; gx < upX + upW; gx += 14) {
+            gg.fill(gx, upY + 1, gx + 1, upY + upH - 1, gridCol);
+        }
+        for (int gy = upY + 12; gy < upY + upH - 1; gy += 14) {
+            gg.fill(upX + 1, gy, upX + upW - 1, gy + 1, gridCol);
+        }
+        int scanCol = applyAlpha(0x12000E14, popAlpha);
+        for (int sy = upY + 2; sy < upY + upH - 2; sy += 3) {
+            gg.fill(upX + 1, sy, upX + upW - 1, sy + 1, scanCol);
+        }
+
+        renderAnimatedScanLines(gg, upX, upY, upW, upH, now + 2400L, popAlpha);
+
+        if (idleGlitch > 0.06f) {
+            for (int i = 0; i < 2; i++) {
+                long seed = glitchStep * 41L + i * 19L + 7L;
+                int sliceY = upY + 6 + Math.abs((int) (seed % Math.max(12, upH - 16)));
+                int sliceH = i == 0 ? 3 : 2;
+                int shift = Math.round(pseudoNoise(seed) * 20.0f * idleGlitch);
+                int sx0 = Math.max(upX - 10, Math.min(upX + upW, upX + shift));
+                int sx1 = Math.min(upX + upW + 10, Math.max(upX, upX + upW + shift));
+                int stripCol = (i % 2 == 0) ? 0x628CF9FF : 0x483AD6F5;
+                gg.fill(sx0, sliceY, sx1, Math.min(upY + upH - 2, sliceY + sliceH), applyAlpha(stripCol, popAlpha));
+            }
+        }
+
+        int border = applyAlpha(0xCC3CBAD8, popAlpha);
+        gg.fill(upX, upY, upX + upW, upY + 1, border);
+        gg.fill(upX, upY + upH - 1, upX + upW, upY + upH, border);
+        gg.fill(upX, upY + 1, upX + 1, upY + upH - 1, border);
+        gg.fill(upX + upW - 1, upY + 1, upX + upW, upY + upH - 1, border);
+
+        int corner = applyAlpha(0xEE7CF8FF, popAlpha);
+        int cl = 10;
+        gg.fill(upX - 1, upY - 1, upX + cl, upY + 1, corner);
+        gg.fill(upX - 1, upY - 1, upX + 1, upY + cl, corner);
+        gg.fill(upX + upW - cl, upY - 1, upX + upW + 1, upY + 1, corner);
+        gg.fill(upX + upW - 1, upY - 1, upX + upW + 1, upY + cl, corner);
+        gg.fill(upX - 1, upY + upH - 1, upX + cl, upY + upH + 1, corner);
+        gg.fill(upX - 1, upY + upH - cl, upX + 1, upY + upH + 1, corner);
+        gg.fill(upX + upW - cl, upY + upH - 1, upX + upW + 1, upY + upH + 1, corner);
+        gg.fill(upX + upW - 1, upY + upH - cl, upX + upW + 1, upY + upH + 1, corner);
+
+        int midY = upY + upH / 2;
+        int midX = upX + upW / 2;
+        gg.fill(upX - 1, midY - 7, upX + 1, midY + 7, corner);
+        gg.fill(upX + upW - 1, midY - 7, upX + upW + 1, midY + 7, corner);
+        gg.fill(midX - 11, upY - 1, midX + 11, upY + 1, corner);
+        gg.fill(midX - 11, upY + upH - 1, midX + 11, upY + upH + 1, corner);
+
+        int titleGlitchX = idleGlitch > 0.3f ? Math.round(pseudoNoise(glitchStep * 13L) * 3.0f * idleGlitch) : 0;
+        Component title = Component.translatable("ad_astranautics.alpha_notice.update.title").withStyle(ChatFormatting.BOLD);
+        gg.drawString(font, title, upX + 8 + titleGlitchX, upY + 5, applyAlpha(0xFFFFE055, popAlpha), true);
+
+        upCloseX = upX + upW - 15;
+        upCloseY = upY + 3;
+        boolean closeHover = lx >= upCloseX && lx <= upCloseX + upCloseSize
+                && ly >= upCloseY && ly <= upCloseY + upCloseSize;
+        gg.fill(upCloseX, upCloseY, upCloseX + upCloseSize, upCloseY + upCloseSize,
+                applyAlpha(closeHover ? 0xAA6A1D26 : 0x663A171C, popAlpha));
+        gg.drawString(font, "x", upCloseX + 3, upCloseY + 1,
+                applyAlpha(closeHover ? 0xFFFFFFFF : 0xFFE8C8CC, popAlpha), false);
+
+        int y = upY + 28;
+        for (FormattedCharSequence line : msgLines) {
+            int lw = font.width(line);
+            gg.drawString(font, line, upX + (upW - lw) / 2, y, applyAlpha(0xFFE4F8FD, popAlpha), false);
+            y += 10;
+        }
+        y += 5;
+
+        Component curVer = Component.literal(formatVersionTag(update.currentVersion()));
+        Component arrow = Component.literal("  →  ");
+        Component newVer = Component.literal(formatVersionTag(update.targetVersion())).withStyle(ChatFormatting.BOLD);
+        int verTotalW = font.width(curVer) + font.width(arrow) + font.width(newVer);
+        int vx = upX + (upW - verTotalW) / 2;
+        gg.drawString(font, curVer, vx, y, applyAlpha(0xFF9AD2E0, popAlpha), false);
+        vx += font.width(curVer);
+        gg.drawString(font, arrow, vx, y, applyAlpha(0xFF6AEBFF, popAlpha), false);
+        vx += font.width(arrow);
+        gg.drawString(font, newVer, vx, y, applyAlpha(0xFFFFE055, popAlpha), true);
+        y += 12 + 12;
+
+        // галочка отключения автоуведомлений об обновлениях
+        Component checkLabel = Component.translatable("ad_astranautics.alpha_notice.update.dont_notify");
+        int boxSize = 9;
+        int checkGap = 5;
+        int labelW = Math.min(textMaxW - boxSize - checkGap, font.width(checkLabel));
+        upCheckW = boxSize + checkGap + labelW;
+        upCheckH = 11;
+        upCheckX = upX + (upW - upCheckW) / 2;
+        upCheckY = y;
+        boolean checkHover = lx >= upCheckX && lx <= upCheckX + upCheckW
+                && ly >= upCheckY && ly <= upCheckY + upCheckH;
+        int cbBorder = applyAlpha(checkHover || updateDontNotifyChecked ? 0xFF7CF8FF : 0xCC3FBAD8, popAlpha);
+        int cbFill = applyAlpha(updateDontNotifyChecked ? 0x88166C85 : 0x660A2D38, popAlpha);
+        int cbY = upCheckY + 1;
+        gg.fill(upCheckX, cbY, upCheckX + boxSize, cbY + boxSize, cbFill);
+        gg.fill(upCheckX, cbY, upCheckX + boxSize, cbY + 1, cbBorder);
+        gg.fill(upCheckX, cbY + boxSize - 1, upCheckX + boxSize, cbY + boxSize, cbBorder);
+        gg.fill(upCheckX, cbY + 1, upCheckX + 1, cbY + boxSize - 1, cbBorder);
+        gg.fill(upCheckX + boxSize - 1, cbY + 1, upCheckX + boxSize, cbY + boxSize - 1, cbBorder);
+        if (updateDontNotifyChecked) {
+            gg.fill(upCheckX + 2, cbY + 2, upCheckX + boxSize - 2, cbY + boxSize - 2, applyAlpha(0xFFFFE055, popAlpha));
+        }
+        String visibleCheckText = font.plainSubstrByWidth(checkLabel.getString(), labelW);
+        gg.drawString(font, visibleCheckText, upCheckX + boxSize + checkGap, upCheckY + 2,
+                applyAlpha(checkHover ? 0xFFFFFFFF : 0xFFD6F7FF, popAlpha), false);
+        y += 11 + 8;
+
+        int btnGap = 8;
+        int btnAreaW = upW - 24;
+        Component openLabel = Component.translatable("ad_astranautics.alpha_notice.update.open_curseforge");
+        Component contLabel = Component.translatable("ad_astranautics.alpha_notice.update.continue");
+        int minOpenW = font.width(openLabel) + 12;
+        upOpenBtnW = Mth.clamp(Math.max(minOpenW, (btnAreaW - btnGap) / 2), 64, Math.max(64, btnAreaW - btnGap - 54));
+        upContBtnW = btnAreaW - btnGap - upOpenBtnW;
+        upOpenBtnH = 18;
+        upContBtnH = 18;
+        upOpenBtnX = upX + 12;
+        upOpenBtnY = y;
+        upContBtnX = upOpenBtnX + upOpenBtnW + btnGap;
+        upContBtnY = y;
+
+        boolean openHover = lx >= upOpenBtnX && lx <= upOpenBtnX + upOpenBtnW
+                && ly >= upOpenBtnY && ly <= upOpenBtnY + upOpenBtnH;
+        boolean contHover = lx >= upContBtnX && lx <= upContBtnX + upContBtnW
+                && ly >= upContBtnY && ly <= upContBtnY + upContBtnH;
+
+        drawPopupHologramButton(gg, upOpenBtnX, upOpenBtnY, upOpenBtnW, upOpenBtnH, openLabel, openHover, true, popAlpha);
+        drawPopupHologramButton(gg, upContBtnX, upContBtnY, upContBtnW, upContBtnH, contLabel, contHover, false, popAlpha);
+
+        pose.popPose();
+        gg.flush();
+        pose.popPose();
+    }
+
+    private void drawPopupHologramButton(
+            GuiGraphics gg, int x, int y, int w, int h, Component label, boolean hovered, boolean accent, float alpha
+    ) {
+        int fill = accent
+                ? (hovered ? 0x884F2C14 : 0x55361E10)
+                : (hovered ? 0x99166C85 : 0x660C4454);
+        int border = accent
+                ? (hovered ? 0xFFF18F3B : 0xAACC6F28)
+                : (hovered ? 0xFF7CF8FF : 0xCC3FBAD8);
+        int textCol = accent
+                ? (hovered ? 0xFFFFE5CC : 0xFFF2C29B)
+                : (hovered ? 0xFFFFFFFF : 0xFFDFF8FF);
+        gg.fill(x, y, x + w, y + h, applyAlpha(fill, alpha));
+        gg.fill(x, y, x + w, y + 1, applyAlpha(border, alpha));
+        gg.fill(x, y + h - 1, x + w, y + h, applyAlpha(border, alpha));
+        gg.fill(x, y + 1, x + 1, y + h - 1, applyAlpha(border, alpha));
+        gg.fill(x + w - 1, y + 1, x + w, y + h - 1, applyAlpha(border, alpha));
+        int tx = x + (w - font.width(label)) / 2;
+        int ty = y + (h - 8) / 2 + 1;
+        gg.drawString(font, label, tx, ty, applyAlpha(textCol, alpha), false);
+    }
+
+    private void renderDatapackExamplePopup(GuiGraphics gg, long now, float animT, double lx, double ly) {
+        PoseStack pose = gg.pose();
+        pose.pushPose();
+        pose.translate(0.0f, 0.0f, 250.0f);
+
+        gg.fill(0, 0, panelW, panelH, applyAlpha(0xC8000A0E, animT));
+
+        popupW = Math.min(440, panelW - 18);
+        popupH = 208;
+        popupX = (panelW - popupW) / 2;
+        popupY = (panelH - popupH) / 2;
+
+        gg.fill(popupX, popupY, popupX + popupW, popupY + popupH, applyAlpha(0xFA061C24, animT));
+        int border = applyAlpha(0xEE6CF2FF, animT);
+        gg.fill(popupX, popupY, popupX + popupW, popupY + 1, border);
+        gg.fill(popupX, popupY + popupH - 1, popupX + popupW, popupY + popupH, border);
+        gg.fill(popupX, popupY + 1, popupX + 1, popupY + popupH - 1, border);
+        gg.fill(popupX + popupW - 1, popupY + 1, popupX + popupW, popupY + popupH - 1, border);
+        gg.fill(popupX + 1, popupY + 1, popupX + popupW - 1, popupY + 17, applyAlpha(0x6623829C, animT));
+
+        Component title = Component.translatable("ad_astranautics.alpha_notice.example_title");
+        gg.drawString(font, title, popupX + 8, popupY + 5, applyAlpha(0xFFEAFBFF, animT), false);
+
+        popupCloseX = popupX + popupW - 15;
+        popupCloseY = popupY + 3;
+        boolean closeHover = lx >= popupCloseX && lx <= popupCloseX + popupCloseSize
+                && ly >= popupCloseY && ly <= popupCloseY + popupCloseSize;
+        gg.fill(popupCloseX, popupCloseY, popupCloseX + popupCloseSize, popupCloseY + popupCloseSize,
+                applyAlpha(closeHover ? 0xAA6A1D26 : 0x663A171C, animT));
+        gg.drawString(font, "x", popupCloseX + 3, popupCloseY + 1, applyAlpha(closeHover ? 0xFFFFFFFF : 0xFFE8C8CC, animT), false);
+
+        // каждые 10 секунд резко меняем планету в примере (жёлтый цвет без перелива)
+        int idx = (int) ((now / EXAMPLE_CYCLE_MS) % EXAMPLE_PLANETS.length);
+        int yellow = applyAlpha(0xFFFFE055, animT);
+        int labelCol = applyAlpha(0xFF9AD2E0, animT);
+        int pathCol = applyAlpha(0xFFDFF8FF, animT);
+        int hintCol = applyAlpha(0xFF82B2C2, animT);
+
+        String planet = EXAMPLE_PLANETS[idx];
+        int exitY = EXAMPLE_EXITS[idx];
+        int entryY = EXAMPLE_ENTRIES[idx];
+
+        int tx = popupX + 10;
+        int codeX = popupX + 8;
+        int codeW = popupW - 16;
+        int codeH = 49;
+        int ty = popupY + 21;
+
+        String packBaseDir = Component.translatable("ad_astranautics.alpha_notice.example_pack_mcmeta").getString();
+        gg.drawString(font, Component.translatable("ad_astranautics.alpha_notice.example_path_label"), tx, ty, labelCol, false);
+        ty += 10;
+        gg.drawString(font, packBaseDir, tx, ty, pathCol, false);
+        gg.drawString(font, "pack.mcmeta", tx + font.width(packBaseDir), ty, yellow, false);
+        ty += 11;
+
+        drawCodeBox(gg, codeX, ty, codeW, codeH, animT);
+        int cy = ty + 3;
+        int cx = codeX + 7;
+        gg.drawString(font, "{", cx, cy, pathCol, false);
+        cy += 9;
+        gg.drawString(font, "  \"pack\": {", cx, cy, labelCol, false);
+        cy += 9;
+        String fmtKey = "    \"pack_format\": ";
+        gg.drawString(font, fmtKey, cx, cy, labelCol, false);
+        gg.drawString(font, "48", cx + font.width(fmtKey), cy, yellow, false);
+        gg.drawString(font, ",  \"description\": \"Custom heights\"", cx + font.width(fmtKey + "48"), cy, labelCol, false);
+        cy += 9;
+        gg.drawString(font, "  }", cx, cy, labelCol, false);
+        cy += 9;
+        gg.drawString(font, "}", cx, cy, pathCol, false);
+
+        ty += codeH + 3;
+        gg.drawString(font, Component.translatable("ad_astranautics.alpha_notice.example_pack_hint"), tx, ty, hintCol, false);
+        ty += 13;
+
+        gg.drawString(font, Component.translatable("ad_astranautics.alpha_notice.example_step2_label"), tx, ty, labelCol, false);
+        ty += 10;
+        gg.drawString(font, packBaseDir, tx, ty, pathCol, false);
+        ty += 10;
+        String pathPrefix = Component.translatable("ad_astranautics.alpha_notice.example_world_prefix").getString();
+        gg.drawString(font, pathPrefix, tx, ty, pathCol, false);
+        gg.drawString(font, planet + ".json", tx + font.width(pathPrefix), ty, yellow, false);
+        ty += 11;
+
+        drawCodeBox(gg, codeX, ty, codeW, codeH, animT);
+        cy = ty + 3;
+        gg.drawString(font, "{", cx, cy, pathCol, false);
+        cy += 9;
+        String pKey = "  \"planet\": \"";
+        gg.drawString(font, pKey, cx, cy, labelCol, false);
+        int afterKey = cx + font.width(pKey);
+        gg.drawString(font, planet, afterKey, cy, yellow, false);
+        gg.drawString(font, "\",", afterKey + font.width(planet), cy, labelCol, false);
+        cy += 9;
+        String eKey = "  \"exit_height\": ";
+        gg.drawString(font, eKey, cx, cy, labelCol, false);
+        gg.drawString(font, String.valueOf(exitY), cx + font.width(eKey), cy, yellow, false);
+        gg.drawString(font, ",", cx + font.width(eKey + exitY), cy, labelCol, false);
+        cy += 9;
+        String nKey = "  \"entry_height\": ";
+        gg.drawString(font, nKey, cx, cy, labelCol, false);
+        gg.drawString(font, String.valueOf(entryY), cx + font.width(nKey), cy, yellow, false);
+        cy += 9;
+        gg.drawString(font, "}", cx, cy, pathCol, false);
+
+        ty += codeH + 4;
+        gg.drawString(font, Component.translatable("ad_astranautics.alpha_notice.example_footer"), tx, ty, hintCol, false);
+
+        gg.flush();
+        pose.popPose();
+    }
+
+    private void drawCodeBox(GuiGraphics gg, int x, int y, int w, int h, float animT) {
+        gg.fill(x, y, x + w, y + h, applyAlpha(0xEE031217, animT));
+        gg.fill(x, y, x + w, y + 1, applyAlpha(0x663CBAD8, animT));
+        gg.fill(x, y + h - 1, x + w, y + h, applyAlpha(0x663CBAD8, animT));
+    }
+
     private static void renderFlipArrow(GuiGraphics gg, int cx, int cy, float eased, int color) {
         for (int dx = -2; dx <= 2; dx++) {
             float downDy = 2 - Math.abs(dx);
@@ -854,14 +1541,18 @@ public class AlphaNoticeScreen extends Screen {
     }
 
     private void renderAnimatedScanLines(GuiGraphics gg, long now, float animT) {
+        renderAnimatedScanLines(gg, 0, 0, panelW, panelH, now, animT);
+    }
+
+    private void renderAnimatedScanLines(GuiGraphics gg, int x, int y, int w, int h, long now, float animT) {
         float hProg = (now % 9600L) / 9600.0f;
-        int hy = 4 + Math.round(hProg * Math.max(8, panelH - 12));
-        int hKinkL = Math.round(panelW * 0.50f);
+        int hy = y + 4 + Math.round(hProg * Math.max(8, h - 12));
+        int hKinkL = x + Math.round(w * 0.50f);
         int hKinkR = hKinkL + 6;
-        int hyR = Math.min(panelH - 3, hy + 3);
-        drawSteppedHorizontal(gg, 1, panelW - 1, hy - 1, hyR - 1, hKinkL, hKinkR, applyAlpha(0x1656E6FF, animT));
-        drawSteppedHorizontal(gg, 1, panelW - 1, hy + 1, hyR + 1, hKinkL, hKinkR, applyAlpha(0x1656E6FF, animT));
-        drawSteppedHorizontal(gg, 1, panelW - 1, hy, hyR, hKinkL, hKinkR, applyAlpha(0x527CF6FF, animT));
+        int hyR = Math.min(y + h - 3, hy + 3);
+        drawSteppedHorizontal(gg, x + 1, x + w - 1, hy - 1, hyR - 1, hKinkL, hKinkR, applyAlpha(0x1656E6FF, animT));
+        drawSteppedHorizontal(gg, x + 1, x + w - 1, hy + 1, hyR + 1, hKinkL, hKinkR, applyAlpha(0x1656E6FF, animT));
+        drawSteppedHorizontal(gg, x + 1, x + w - 1, hy, hyR, hKinkL, hKinkR, applyAlpha(0x527CF6FF, animT));
     }
 
     private static void drawSteppedHorizontal(

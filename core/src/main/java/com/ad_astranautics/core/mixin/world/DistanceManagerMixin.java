@@ -86,7 +86,7 @@ public abstract class DistanceManagerMixin implements SpaceDistanceManagerDuck {
         }
     }
 
-    // Без билетов в космосе ChunkMap всё равно проверяет inEntityTickingRange перед рассылкой пакетов сущностей
+    // без билетов в космосе ChunkMap всё равно проверяет inEntityTickingRange перед рассылкой пакетов сущностей
     @Inject(method = "inEntityTickingRange", at = @At("HEAD"), cancellable = true)
     private void ad_astranautics$alwaysEntityTickingInSpace(long chunkPosLong, CallbackInfoReturnable<Boolean> cir) {
         int cx = ChunkPos.getX(chunkPosLong);

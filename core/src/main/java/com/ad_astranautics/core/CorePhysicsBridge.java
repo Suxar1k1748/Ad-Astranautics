@@ -16,11 +16,10 @@ import net.neoforged.fml.loading.LoadingModList;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
+import com.google.common.collect.MapMaker;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 public class CorePhysicsBridge {
 
@@ -63,8 +62,9 @@ public class CorePhysicsBridge {
 
     private record CachedSubLevel(SubLevelAccess subLevel, long gameTime) {}
 
+    // weakKeys сравнивает по ссылке (==), чтобы id сервера и клиента в сингле не путались
     private static final Map<Entity, CachedSubLevel> LAST_SUBLEVEL_CACHE =
-            Collections.synchronizedMap(new WeakHashMap<>());
+            new MapMaker().weakKeys().makeMap();
 
     @Nullable
     public static SubLevelAccess resolveEntityShip(@Nullable Entity entity) {

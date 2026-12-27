@@ -24,7 +24,7 @@ public class SublevelRenderOffsetHelperMixin {
     @Overwrite
     public static void posePlotToProjected(SubLevel subLevel, PoseStack ps) {
         if (subLevel instanceof ClientSubLevel csl) {
-            float pt = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+            float pt = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
             Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
             Pose3dc pose = csl.renderPose(pt);
             if (pose == null) return;
@@ -51,7 +51,7 @@ public class SublevelRenderOffsetHelperMixin {
             }
         }
         if (subLevel != null) {
-            float pt = mc.getTimer().getGameTimeDeltaPartialTick(false);
+            float pt = mc.getTimer().getGameTimeDeltaPartialTick(true);
             Pose3dc pose = subLevel.renderPose(pt);
             if (pose == null) return Vec3.ZERO;
             Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();

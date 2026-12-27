@@ -13,8 +13,7 @@ out vec4 vertexColor;
 out vec2 texCoord;
 
 void main() {
-    vec4 scaledPos = vec4(Position * 0.1, 1.0);
-    gl_Position = CustomProjMat * CustomModelViewMat * scaledPos;
+    gl_Position = CustomProjMat * CustomModelViewMat * vec4(Position, 1.0);
 
     texCoord = UV0;
 

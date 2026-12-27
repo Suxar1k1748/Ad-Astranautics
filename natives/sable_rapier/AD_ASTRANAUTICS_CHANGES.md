@@ -1,7 +1,7 @@
 # Double-precision Sable natives
 
-This folder is a copy of `sable_rapier/src/main/rust` from Sable (sources of 2.0.6, JNI-compatible with 2.0.5 and
-2.0.6), licensed under PolyForm Shield 1.0.0 (`LICENSE-SABLE.md`); Rapier is Apache-2.0 (`LICENSE-RAPIER`).
+This folder is a copy of `sable_rapier/src/main/rust` from Sable (sources of 2.0.6, JNI-compatible with 2.0.5, 2.0.6,
+and 2.0.7 — 53/53 native signatures verified against `sable_rapier-1.21.1-2.0.7.jar`), licensed under PolyForm Shield 1.0.0 (`LICENSE-SABLE.md`); Rapier is Apache-2.0 (`LICENSE-RAPIER`).
 At runtime `Rapier3DNativeLoaderMixin` loads this library instead of Sable's own, see `DoublePrecisionNatives`.
 
 ## Changes against upstream Sable

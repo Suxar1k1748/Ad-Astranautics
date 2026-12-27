@@ -76,7 +76,7 @@ public class ClientAtmosphereEvents {
         if (p != null) {
             isPlanet = true;
             exitY = PlanetFrame.resolvedVisualEntryY(p);
-            transitionY = Math.max(400.0, exitY - 800.0);
+            transitionY = Math.max(PlanetFrame.surfaceVisualStartY(p), exitY - 800.0);
         }
 
         if (isSpace || (isPlanet && y >= transitionY)) {

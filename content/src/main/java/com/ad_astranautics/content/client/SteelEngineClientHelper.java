@@ -27,6 +27,25 @@ public class SteelEngineClientHelper {
             Vector3d world = csl.renderPose().transformPosition(new Vector3d(localPos.x, localPos.y, localPos.z));
             return new Vec3(world.x, world.y, world.z);
         }
+        return resolveFallbackWorldPos(engine, worldPosition, localPos);
+    }
+
+    public static Vec3 getRenderWorldPosition(SteelEngineBlockEntity engine, float partialTick) {
+        BlockPos worldPosition = engine.getBlockPos();
+        if (worldPosition == null) return Vec3.ZERO;
+        Vec3 localPos = worldPosition.getCenter();
+        ClientSubLevel csl = Sable.HELPER.getContainingClient(worldPosition);
+        if (csl != null) {
+            var pose = csl.renderPose(partialTick);
+            if (pose != null) {
+                Vector3d world = pose.transformPosition(new Vector3d(localPos.x, localPos.y, localPos.z));
+                return new Vec3(world.x, world.y, world.z);
+            }
+        }
+        return resolveFallbackWorldPos(engine, worldPosition, localPos);
+    }
+
+    private static Vec3 resolveFallbackWorldPos(SteelEngineBlockEntity engine, BlockPos worldPosition, Vec3 localPos) {
         Level level = engine.getLevel();
         var containing = Sable.HELPER.getContaining(engine);
         if (containing == null && level != null) {

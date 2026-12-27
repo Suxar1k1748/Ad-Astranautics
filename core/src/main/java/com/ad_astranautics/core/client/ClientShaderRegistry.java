@@ -97,6 +97,7 @@ public class ClientShaderRegistry {
             ),
             shader -> planetScanWaveShader = shader
         );
+
     }
 
     public static ShaderInstance getTwinklingStarsShader() {
@@ -130,4 +131,5 @@ public class ClientShaderRegistry {
     public static ShaderInstance getPlanetScanWaveShader() {
         return planetScanWaveShader;
     }
+
 }

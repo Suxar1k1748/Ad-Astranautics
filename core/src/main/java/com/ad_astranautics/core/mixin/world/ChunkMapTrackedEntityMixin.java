@@ -1,5 +1,6 @@
 package com.ad_astranautics.core.mixin.world;
 
+import com.ad_astranautics.core.orbit.OrbitalMissionRocket;
 import com.ad_astranautics.core.util.SpaceUtil;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -11,6 +12,8 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.ad_astranautics.core.sable.bridge.TrackedEntityBridge;
 import com.ad_astranautics.core.sable.plot.PlotGridConstants;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
@@ -39,6 +42,13 @@ public abstract class ChunkMapTrackedEntityMixin implements TrackedEntityBridge 
         return this.seenBy.contains(player.connection);
     }
 
+    @Inject(method = "getEffectiveRange()I", at = @At("RETURN"), cancellable = true)
+    private void ad_astranautics$expandOrbitalMissionRocketRange(CallbackInfoReturnable<Integer> cir) {
+        if (this.entity instanceof OrbitalMissionRocket omr && omr.ad_astranautics$isOrbitalMission()) {
+            cir.setReturnValue(Math.max(cir.getReturnValue(), 4096));
+        }
+    }
+
     // расширяем видимость сущностей в космосе до 32 чанков, хотя рельеф зажат до 2
     @WrapOperation(
             method = "updatePlayer(Lnet/minecraft/server/level/ServerPlayer;)V",
@@ -53,7 +63,8 @@ public abstract class ChunkMapTrackedEntityMixin implements TrackedEntityBridge 
             Operation<Integer> original
     ) {
         int base = original.call(chunkMap, player);
-        if (player != null && SpaceUtil.isSpaceLevel(player.serverLevel())) {
+        if (player != null && (SpaceUtil.isSpaceLevel(player.serverLevel())
+                || (this.entity instanceof OrbitalMissionRocket omr && omr.ad_astranautics$isOrbitalMission()))) {
             return Math.max(SPACE_ENTITY_VIEW_DISTANCE_CHUNKS, base);
         }
         return base;

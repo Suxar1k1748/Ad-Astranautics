@@ -102,6 +102,12 @@ public abstract class SubLevelTrackingSystemMixin {
                 return;
             }
         }
+        SubLevel trackingShip = Sable.HELPER.getTrackingSubLevel(player);
+        if (trackingShip != null && !trackingShip.isRemoved()
+                && trackingShip.logicalPose().position().distanceSquared(entityPosition) < 4.0) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (this.level != null && SpaceUtil.isSpaceLevel(this.level)) {
             // в космосе чанков нет, проверяем сферическую дистанцию вручную
             double dx = entityPosition.x() - player.getX();

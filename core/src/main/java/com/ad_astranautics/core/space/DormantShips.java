@@ -2,6 +2,7 @@ package com.ad_astranautics.core.space;
 
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.orbit.OrbitManager;
+import com.ad_astranautics.core.orbit.OrbitalMechanics;
 import com.ad_astranautics.core.physics.SpacePhysicsManager;
 import com.ad_astranautics.core.util.PhysicsStaffTracker;
 import com.ad_astranautics.core.util.ShipAerodynamics;
@@ -108,6 +109,7 @@ public final class DormantShips {
     }
 
     private static boolean mustBeAwake(ServerLevel space, ServerSubLevel ssl, Vector3dc pos) {
+        if (OrbitalMechanics.isOrbitalLocked(ssl.getUniqueId())) return true;
         if (!ssl.getTrackingPlayers().isEmpty()) return true;
         if (PhysicsStaffTracker.isSubLevelBeingDragged(ssl.getUniqueId())) return true;
         if (nearestPlayerDistance(space, pos) < WAKE_DISTANCE) return true;
@@ -130,6 +132,9 @@ public final class DormantShips {
     }
 
     private static boolean nearPlanet(ServerLevel space, ServerSubLevel ssl, Vector3dc pos) {
+        if (OrbitalMechanics.isOrbitalLocked(ssl.getUniqueId())) {
+            return false;
+        }
         for (OrbitManager.Planet p : OrbitManager.getPlanets()) {
             if (p.dimensionName == null) continue;
             Vec3 local = OrbitManager.getPlanetPositionFromSpace(p.name, pos.x(), pos.y(), pos.z());
@@ -146,6 +151,20 @@ public final class DormantShips {
             return;
         }
         s.lastTick = now;
+
+        OrbitalMechanics.OrbitLock lock = OrbitalMechanics.getLock(ssl.getUniqueId());
+        if (lock != null) {
+            OrbitManager.Planet planet = OrbitManager.getPlanet(lock.planetName());
+            if (planet != null) {
+                s.pos.set(
+                        planet.x + lock.offsetX(),
+                        planet.surfaceY + lock.offsetY(),
+                        planet.z + lock.offsetZ()
+                );
+                s.lin.zero();
+                return;
+            }
+        }
 
         double dt = Math.min(0.5, elapsedTicks / 20.0);
         double speedSq = s.lin.lengthSquared();

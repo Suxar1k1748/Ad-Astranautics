@@ -213,7 +213,7 @@ public final class PlotStructureSpawner {
             centerOfMass = plotGeoCenter;
         }
 
-        // Выравниваем центр геометрии со спавном при вращении вокруг центра масс
+        // выравниваем центр геометрии со спавном при вращении вокруг центра масс
         subLevel.logicalPose().rotationPoint().set(centerOfMass);
         subLevel.logicalPose().position().set(
                 targetWorldCenter.x + (centerOfMass.x() - plotGeoCenter.x()),

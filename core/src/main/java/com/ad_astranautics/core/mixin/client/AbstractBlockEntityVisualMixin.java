@@ -17,8 +17,8 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(targets = "dev.engine_room.flywheel.lib.visual.AbstractBlockEntityVisual", remap = false)
 public class AbstractBlockEntityVisualMixin {
 
-    // Не подменяем pos на мировые координаты в relight: Sable сам читает локальный свет в плоте (в т.ч. светящийся камень)
-    // Но для проверки дистанции до камеры переводим центр блока из координат плота в мировые
+    // не подменяем pos на мировые координаты в relight: Sable сам читает локальный свет в плоте
+    // для проверки дистанции до камеры переводим центр блока из плота в мир
     @WrapOperation(
             method = "doDistanceLimitThisFrame",
             at = @At(

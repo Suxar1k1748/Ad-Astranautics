@@ -2,6 +2,9 @@ package com.ad_astranautics.core.mixin.sable;
 
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.gravity.GravityFieldManager;
+import com.ad_astranautics.core.orbit.OrbitManager;
+import com.ad_astranautics.core.orbit.OrbitalMechanics;
+import com.ad_astranautics.core.orbit.PlanetFrame;
 import com.ad_astranautics.core.util.PhysicsStaffTracker;
 import com.ad_astranautics.core.util.SafeLog;
 import com.ad_astranautics.core.util.ShipAerodynamics;
@@ -14,6 +17,7 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3dc;
 import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Mixin;
@@ -62,12 +66,16 @@ public abstract class ServerSubLevelPhysicsMixin {
         double speedSq = v.lengthSquared();
 
         if (inSpace) {
-            if (speedSq > 1e-8) {
-                double speed = Math.sqrt(speedSq);
+            var pos = subLevel.logicalPose().position();
+            Vector3d soiVel = OrbitalMechanics.computeSoiVelocity(new Vec3(pos.x(), pos.y(), pos.z()));
+            Vector3d relV = new Vector3d(v).sub(soiVel);
+            double relSpeedSq = relV.lengthSquared();
+            if (relSpeedSq > 1e-8) {
+                double relSpeed = Math.sqrt(relSpeedSq);
                 double decelFraction = ShipAerodynamics
-                        .computeSpaceLinearDecelFraction(speed, mass, timeStep);
+                        .computeSpaceLinearDecelFraction(relSpeed, mass, timeStep);
                 if (decelFraction > 0.0) {
-                    linearDelta.set(v).mul(-decelFraction);
+                    linearDelta.set(relV).mul(-decelFraction);
                     apply = true;
                 }
             }
@@ -115,6 +123,15 @@ public abstract class ServerSubLevelPhysicsMixin {
         }
     }
 
+    private static double ad_astranautics$planetSafeMaxY(ServerSubLevel subLevel) {
+        if (subLevel == null || subLevel.getLevel() == null) {
+            return 10000.0;
+        }
+        OrbitManager.Planet planet = OrbitManager.getPlanet(subLevel.getLevel().dimension().location().toString());
+        double exitY = PlanetFrame.effectiveExitHeight(planet, subLevel.getLevel());
+        return Math.max(10000.0, exitY + 2000.0);
+    }
+
     // поднимаем потолок удаления по Y, в космосе убираем лимит совсем
     @Redirect(
             method = "tick",
@@ -136,7 +153,7 @@ public abstract class ServerSubLevelPhysicsMixin {
             }
         } else {
             if (config == SableConfig.SUB_LEVEL_REMOVE_MAX) {
-                return Math.max(config.getAsDouble(), 10000.0);
+                return Math.max(config.getAsDouble(), ad_astranautics$planetSafeMaxY(subLevel));
             }
         }
         return config.getAsDouble();
@@ -157,7 +174,7 @@ public abstract class ServerSubLevelPhysicsMixin {
             }
             BoundingBox3dc bounds = instance.boundingBox();
             if (bounds != null && !Double.isNaN(bounds.minY()) && !Double.isNaN(bounds.maxY())) {
-                if (bounds.minY() > -2000.0D && bounds.maxY() < 10000.0D) {
+                if (bounds.minY() > -2000.0D && bounds.maxY() < ad_astranautics$planetSafeMaxY(instance)) {
                     return;
                 }
             }

@@ -111,7 +111,11 @@ public final class FlagWaypointManager {
                     existing.getName(),
                     existing.getMaxDistance(),
                     true,
-                    existing.isInviteOpen()
+                    existing.isInviteOpen(),
+                    false,
+                    0,
+                    FlagWaypointPresets.collectServerDimensions(server),
+                    List.copyOf(existing.getVisibleDimensions())
             ));
             return;
         }
@@ -136,7 +140,11 @@ public final class FlagWaypointManager {
                 "",
                 FlagWaypointPresets.DEFAULT_SUGGESTED_DISTANCE,
                 false,
-                false
+                false,
+                false,
+                0,
+                FlagWaypointPresets.collectServerDimensions(server),
+                List.of()
         ));
     }
 
@@ -149,6 +157,20 @@ public final class FlagWaypointManager {
             String rawName,
             int requestedDistance,
             boolean shareInChat
+    ) {
+        return saveFromClient(player, storageDim, upperPos, clientBlockId, clientColorRgb, rawName, requestedDistance, shareInChat, null);
+    }
+
+    public static boolean saveFromClient(
+            ServerPlayer player,
+            ResourceKey<Level> storageDim,
+            BlockPos upperPos,
+            String clientBlockId,
+            int clientColorRgb,
+            String rawName,
+            int requestedDistance,
+            boolean shareInChat,
+            @Nullable List<ResourceLocation> visibleDimensions
     ) {
         MinecraftServer server = player.server;
         ServerLevel storageLevel = server.getLevel(storageDim);
@@ -207,9 +229,7 @@ public final class FlagWaypointManager {
         if (shareInChat && !FlagWaypointPresets.isEnabled(normalizedDist)) {
             normalizedDist = FlagWaypointPresets.DEFAULT_SUGGESTED_DISTANCE;
         }
-        if (FlagWaypointPresets.isEnabled(normalizedDist) && sanitizedName.isEmpty()) {
-            sanitizedName = Component.translatable("ad_astranautics.flag_waypoint.default_name").getString();
-        }
+        // оставляем пустым, чтобы клиент показал локализованное название по умолчанию
 
         String blockId = !info.blockId().isEmpty() ? info.blockId() : clientBlockId;
         int colorRgb = info.validFlag() ? info.colorRgb() : (clientColorRgb & 0xFFFFFF);
@@ -255,6 +275,9 @@ public final class FlagWaypointManager {
                 entry.setInviteOpen(true);
             }
         }
+        if (visibleDimensions != null) {
+            entry.setVisibleDimensions(visibleDimensions);
+        }
         data.put(entry);
         syncAllOnlinePlayers(server, true);
 
@@ -295,7 +318,7 @@ public final class FlagWaypointManager {
         }
         if (entry.getOwnerId() != null && entry.getOwnerId().equals(player.getUUID())) {
             player.sendSystemMessage(
-                    Component.translatable("ad_astranautics.flag_waypoint.invite_already_owner", entry.getName())
+                    Component.translatable("ad_astranautics.flag_waypoint.invite_already_owner", displayNameComponent(entry.getName()))
                             .withStyle(ChatFormatting.YELLOW)
             );
             syncPlayer(player, true);
@@ -315,7 +338,7 @@ public final class FlagWaypointManager {
         refreshEntry(server, entry);
         syncPlayer(player, true);
 
-        MutableComponent nameComp = Component.literal(entry.getName())
+        MutableComponent nameComp = displayNameComponent(entry.getName()).copy()
                 .withStyle(style -> style.withColor(TextColor.fromRgb(entry.getColorRgb())));
         player.sendSystemMessage(
                 Component.translatable(
@@ -334,7 +357,7 @@ public final class FlagWaypointManager {
             data.setDirty();
             syncPlayer(player, true);
             player.sendSystemMessage(
-                    Component.translatable("ad_astranautics.flag_waypoint.hidden", entry.getName())
+                    Component.translatable("ad_astranautics.flag_waypoint.hidden", displayNameComponent(entry.getName()))
                             .withStyle(ChatFormatting.GRAY)
             );
             return true;
@@ -352,6 +375,41 @@ public final class FlagWaypointManager {
             }
         }
         return result;
+    }
+
+    public static void onSubLevelPermanentlyRemoved(@Nullable MinecraftServer server, @Nullable ServerSubLevel ship) {
+        if (server == null || ship == null) {
+            return;
+        }
+        FlagWaypointSavedData data = FlagWaypointSavedData.get(server);
+        if (data.allEntries().isEmpty()) {
+            return;
+        }
+        UUID shipId = ship.getUniqueId();
+        ResourceKey<Level> shipDim = ship.getLevel() instanceof ServerLevel sl ? sl.dimension() : null;
+        boolean removedAny = false;
+        for (FlagWaypointEntry entry : List.copyOf(data.allEntries())) {
+            boolean matchesShip = shipId.equals(entry.getShipId())
+                    || (shipDim != null && shipDim.equals(entry.getStorageDim()) && isPosInsidePlot(ship, entry.getUpperPos()));
+            if (matchesShip && data.removeById(entry.getId()) != null) {
+                removedAny = true;
+            }
+        }
+        if (removedAny) {
+            syncAllOnlinePlayers(server, true);
+        }
+    }
+
+    private static boolean isPosInsidePlot(ServerSubLevel ship, @Nullable BlockPos pos) {
+        if (pos == null || ship.getPlot() == null || ship.getPlot().plotPos == null) {
+            return false;
+        }
+        int cx = pos.getX() >> 4;
+        int cz = pos.getZ() >> 4;
+        int minCx = ship.getPlot().plotPos.x;
+        int minCz = ship.getPlot().plotPos.z;
+        int plotSizeChunks = 1 << PlotGridConstants.LOG_PLOT_SIZE;
+        return cx >= minCx && cx < minCx + plotSizeChunks && cz >= minCz && cz < minCz + plotSizeChunks;
     }
 
     public static void tick(MinecraftServer server) {
@@ -600,6 +658,13 @@ public final class FlagWaypointManager {
         return (dx * dx + dy * dy + dz * dz) <= 18.0 * 18.0;
     }
 
+    public static Component displayNameComponent(@Nullable String rawName) {
+        if (rawName == null || rawName.isBlank()) {
+            return Component.translatable("ad_astranautics.flag_waypoint.default_name");
+        }
+        return Component.literal(rawName);
+    }
+
     private static String sanitizeName(String raw) {
         if (raw == null) return "";
         String cleaned = raw.replace('\n', ' ').replace('\r', ' ').trim();
@@ -621,7 +686,10 @@ public final class FlagWaypointManager {
         }
         LAST_SHARE_TIME_MS.put(sender.getUUID(), now);
 
-        MutableComponent waypointBadge = Component.literal("[" + entry.getName() + "]")
+        Component displayName = displayNameComponent(entry.getName());
+        MutableComponent waypointBadge = Component.literal("[")
+                .append(displayName.copy())
+                .append("]")
                 .withStyle(style -> style.withColor(TextColor.fromRgb(entry.getColorRgb())).withBold(true));
         Component dimComp = Component.literal(entry.getCurrentDim().location().getPath()).withStyle(ChatFormatting.AQUA);
 
@@ -632,7 +700,7 @@ public final class FlagWaypointManager {
                         .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/flagwaypoint accept " + entry.getId()))
                         .withHoverEvent(new HoverEvent(
                                 HoverEvent.Action.SHOW_TEXT,
-                                Component.translatable("ad_astranautics.flag_waypoint.chat_accept_hover", entry.getName())
+                                Component.translatable("ad_astranautics.flag_waypoint.chat_accept_hover", displayName)
                         ))
                 );
 

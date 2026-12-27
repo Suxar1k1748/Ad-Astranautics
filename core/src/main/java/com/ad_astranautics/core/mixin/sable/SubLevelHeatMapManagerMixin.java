@@ -140,7 +140,7 @@ public abstract class SubLevelHeatMapManagerMixin implements HeatMapManagerExten
         );
     }
 
-    // При перелёте между измерениями копируем готовые heat-секции без повторного полного BFS по всем вокселям
+    // при перелёте между измерениями копируем готовые heat-секции без повторного полного BFS по вокселям
     @Override
     public boolean ad_astranautics$copyFrom(ServerSubLevel sourceSub) {
         if (sourceSub == null || !(sourceSub.getHeatMapManager() instanceof HeatMapManagerExtension srcExt)) {

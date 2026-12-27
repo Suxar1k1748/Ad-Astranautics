@@ -97,7 +97,7 @@ public class LevelMixin {
         }
     }
 
-    // Ванильный isLoaded режет всё за пределами -64..320 из-за чего сущности на высоте сразу замирают
+    // ванильный isLoaded режет всё за пределами -64..320, из-за чего сущности на высоте замирают
     @Inject(method = "isLoaded", at = @At("HEAD"), cancellable = true)
     private void ad_astranautics$unlimitedSpaceIsLoaded(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
         Level self = (Level) (Object) this;
@@ -122,7 +122,7 @@ public class LevelMixin {
         }
     }
 
-    // Снимаем отсечку по высоте -64..320 в проверке области чанков
+    // снимаем отсечку по высоте -64..320 в проверке области чанков
     public boolean hasChunksAt(int fromX, int fromY, int fromZ, int toX, int toY, int toZ) {
         Level self = (Level) (Object) this;
         boolean plotCoords = PlotGridConstants.isPlotGridChunk(fromX >> 4, fromZ >> 4)

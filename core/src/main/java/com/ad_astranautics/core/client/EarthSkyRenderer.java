@@ -44,10 +44,12 @@ public class EarthSkyRenderer {
         double camY = camera.getPosition().y;
 
         OrbitManager.Planet earthPlanet = OrbitManager.getPlanet("earth");
+        double startVisualY = PlanetFrame.surfaceVisualStartY(earthPlanet);
         double entryY = PlanetFrame.resolvedVisualEntryY(earthPlanet);
-        double startY = Math.max(500.0, entryY - 2200.0);
+        double startY = Math.max(startVisualY, entryY - 2200.0);
         float altitudeFactor = (float) Mth.clamp((camY - startY) / Math.max(100.0, entryY - startY), 0.0, 1.0);
-        float diurnalFade = 1.0f - smoothstep(1600.0, 2400.0, camY);
+        double[] diurnalRange = PlanetFrame.diurnalFadeRange(earthPlanet);
+        float diurnalFade = 1.0f - smoothstep(diurnalRange[0], diurnalRange[1], camY);
 
         // timeOfDay в майнкрафте: 0 рассвет, 0.25 полдень, 0.5 закат, 0.75 полночь
         float celestialAngle = level.getTimeOfDay(partialTick);
@@ -290,12 +292,13 @@ public class EarthSkyRenderer {
 
     // с высотой плавно гнем вектор верха горизонта от +Y к нормали текущей грани куба
     private static Vector3f computeHorizonUp(OrbitManager.Planet planet, PlanetFrame.FaceState hostState, double camY) {
-        if (planet == null || camY <= PlanetFrame.SURFACE_VISUAL_START_Y) {
+        double startVisualY = PlanetFrame.surfaceVisualStartY(planet);
+        if (planet == null || camY <= startVisualY) {
             return new Vector3f(0.0f, 1.0f, 0.0f);
         }
         float tiltBlend = smoothstep(
-                PlanetFrame.SURFACE_VISUAL_START_Y,
-                PlanetFrame.SURFACE_VISUAL_START_Y + 550.0,
+                startVisualY,
+                startVisualY + 550.0,
                 camY
         );
         if (tiltBlend <= 0.0001f) {

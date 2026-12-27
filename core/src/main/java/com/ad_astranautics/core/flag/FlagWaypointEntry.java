@@ -11,7 +11,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -35,6 +37,7 @@ public final class FlagWaypointEntry {
     private int maxDistance;
     private boolean inviteOpen;
     private final Set<UUID> viewers = new LinkedHashSet<>();
+    private final Set<ResourceLocation> visibleDimensions = new LinkedHashSet<>();
 
     private ResourceKey<Level> currentDim;
     private double worldX;
@@ -155,6 +158,17 @@ public final class FlagWaypointEntry {
         return FlagWaypointPresets.isEnabled(maxDistance);
     }
 
+    public Set<ResourceLocation> getVisibleDimensions() {
+        return visibleDimensions;
+    }
+
+    public void setVisibleDimensions(@Nullable Collection<ResourceLocation> dims) {
+        visibleDimensions.clear();
+        if (dims != null) {
+            visibleDimensions.addAll(dims);
+        }
+    }
+
     public boolean isInviteOpen() {
         return inviteOpen;
     }
@@ -210,7 +224,8 @@ public final class FlagWaypointEntry {
                 maxDistance,
                 colorRgb,
                 ownerName,
-                owned
+                owned,
+                List.copyOf(visibleDimensions)
         );
     }
 
@@ -243,6 +258,12 @@ public final class FlagWaypointEntry {
             viewerList.add(StringTag.valueOf(viewer.toString()));
         }
         tag.put("Viewers", viewerList);
+
+        ListTag dimList = new ListTag();
+        for (ResourceLocation dim : visibleDimensions) {
+            dimList.add(StringTag.valueOf(dim.toString()));
+        }
+        tag.put("VisibleDims", dimList);
         return tag;
     }
 
@@ -286,6 +307,13 @@ public final class FlagWaypointEntry {
             try {
                 entry.viewers.add(UUID.fromString(viewerList.getString(i)));
             } catch (IllegalArgumentException ignored) {
+            }
+        }
+        ListTag dimList = tag.getList("VisibleDims", Tag.TAG_STRING);
+        for (int i = 0; i < dimList.size(); i++) {
+            ResourceLocation loc = ResourceLocation.tryParse(dimList.getString(i));
+            if (loc != null) {
+                entry.visibleDimensions.add(loc);
             }
         }
         return entry;

@@ -1,8 +1,10 @@
 package com.ad_astranautics.core.mixin.network;
 
 import com.ad_astranautics.core.server.MovementWarden;
+import com.ad_astranautics.core.util.ShipPoseUtil;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -30,9 +32,10 @@ public abstract class MovementWardenMixin {
             if (p.isSpectator() && p instanceof EntityMovementExtension ext && ext.sable$getTrackingSubLevel() != null) {
                 ext.sable$setTrackingSubLevel(null);
             }
+            SubLevel claimed = Sable.HELPER.getContaining(p.level(), px, pz);
             // если пакет пришёл с координатами пустого плота без корабля, сбрасываем трекинг и откатываем назад
-            if (PlotGridConstants.isPlotGridBlock(px, pz)
-                    && Sable.HELPER.getContaining(p.level(), px, pz) == null) {
+            if (PlotGridConstants.isPlotGridBlock(px, pz) && claimed == null) {
+                ShipPoseUtil.clearServerPlayerLocalFrame(p);
                 if (p instanceof EntityMovementExtension ext) {
                     ext.sable$setTrackingSubLevel(null);
                 }
@@ -44,6 +47,11 @@ public abstract class MovementWardenMixin {
             if (!MovementWarden.allows(p, px, py, pz)) {
                 ((ServerGamePacketListenerImpl) (Object) this).teleport(p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot());
                 return;
+            }
+            if (claimed != null && !claimed.isRemoved() && claimed.getLevel() == p.level()) {
+                ShipPoseUtil.recordServerPlayerLocalFrame(p, claimed, new Vec3(px, py, pz));
+            } else {
+                ShipPoseUtil.clearServerPlayerLocalFrame(p);
             }
         }
         original.call(packet);

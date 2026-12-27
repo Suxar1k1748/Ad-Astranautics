@@ -72,6 +72,10 @@ public final class ShipMobDragHandler {
 
             if (Double.isFinite(deltaYaw) && Math.abs(deltaYaw) > 0.01 && Math.abs(deltaYaw) < 90.0) {
                 BoundingBox3dc bb = subLevel.boundingBox();
+                if (bb == null) {
+                    lastOrientation.set(currentOrientation);
+                    continue;
+                }
                 AABB box = new AABB(
                         bb.minX() - 2.0, bb.minY() - 2.0, bb.minZ() - 2.0,
                         bb.maxX() + 2.0, bb.maxY() + 2.0, bb.maxZ() + 2.0

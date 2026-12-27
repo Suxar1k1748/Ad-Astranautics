@@ -25,7 +25,7 @@ public class EntitySectionStorageMixin<T extends EntityAccess> {
     @Final
     private Long2ObjectMap<EntitySection<T>> sections;
 
-    // У SectionPos под Y всего 20 бит - на больших высотах и гигантских хитбоксах проще пробежать sections напрямую
+    // у SectionPos под Y всего 20 бит, на больших высотах и хитбоксах проще пробежать sections напрямую
     @Inject(method = "forEachAccessibleNonEmptySection", at = @At("HEAD"), cancellable = true)
     private void ad_astranautics$optimizeLargeAABBAndUnlimitedY(AABB box, AbortableIterationConsumer<EntitySection<T>> consumer, CallbackInfo ci) {
         int minX = SectionPos.posToSectionCoord(box.minX - 2.0);
@@ -63,7 +63,7 @@ public class EntitySectionStorageMixin<T extends EntityAccess> {
         }
     }
 
-    // Если диапазон пересекает Y=0 или переполняется и to < from режем на отрицательную и положительную части вручную
+    // если диапазон пересекает Y=0 или переполняется и to < from, режем вручную на отрицательную и положительную части
     @WrapOperation(
         method = "forEachAccessibleNonEmptySection",
         at = @At(

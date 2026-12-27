@@ -167,7 +167,7 @@ public final class PlanetTransit {
                 PlanetFrame.clampToWorldBorder(faceU), PlanetFrame.clampToWorldBorder(faceV));
     }
 
-    // При входе в планету принимаем любую из 6 граней 3D-куба
+    // при входе в планету принимаем любую из 6 граней 3D-куба
     public static EntryPlan resolveEntryPlan(OrbitManager.Planet planet, Vec3 entryLocalPos, ServerPlayer pilot, ServerSubLevel ship) {
         return resolveEntryPlan(planet, entryLocalPos, pilot, ship, null);
     }
@@ -186,7 +186,7 @@ public final class PlanetTransit {
         return new EntryPlan(enteredFace, faceU, faceV, target[0], targetY, target[1], deltaRot);
     }
 
-    // При выходе из планеты всегда выходим через верхнюю грань (CubeFace.TOP) 3D-планеты в космосе
+    // при выходе из планеты всегда выходим через верхнюю грань (CubeFace.TOP)
     public static ExitPlan resolveExitPlan(OrbitManager.Planet planet, double refX, double refZ, ServerPlayer pilot, ServerSubLevel ship) {
         double safeX = safePlanetCoord(refX);
         double safeZ = safePlanetCoord(refZ);

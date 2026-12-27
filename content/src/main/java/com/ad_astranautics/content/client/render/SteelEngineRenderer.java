@@ -63,6 +63,63 @@ public class SteelEngineRenderer implements BlockEntityRenderer<SteelEngineBlock
             blockEntity.activeFlameLength = nominalLength;
             blockEntity.prevFlameLength = nominalLength;
         }
+
+        if (!(blockEntity.getLevel() instanceof ClientLevel)) {
+            float nominalLength = blockEntity.getEffectiveFlameLength(power);
+            blockEntity.prevFlameLength = blockEntity.activeFlameLength;
+            blockEntity.activeFlameLength = Mth.lerp(0.25f, blockEntity.activeFlameLength, nominalLength);
+            float flameLength = Mth.lerp(partialTick, blockEntity.prevFlameLength, blockEntity.activeFlameLength);
+            if (flameLength > 0.05f) {
+                renderFlameInPlace(blockEntity, state, power, flameLength, poseStack, buffer);
+            }
+        }
+    }
+
+    private static void renderFlameInPlace(
+            SteelEngineBlockEntity engine,
+            BlockState state,
+            int power,
+            float flameLength,
+            PoseStack poseStack,
+            MultiBufferSource buffer
+    ) {
+        poseStack.pushPose();
+        poseStack.translate(0.5, 0.5, 0.5);
+        Direction facing = state.hasProperty(SteelEngineBlock.FACING) ? state.getValue(SteelEngineBlock.FACING) : Direction.NORTH;
+        Direction exhaustDir = facing.getOpposite();
+        switch (exhaustDir) {
+            case SOUTH -> {}
+            case NORTH -> poseStack.mulPose(Axis.YP.rotationDegrees(180));
+            case EAST -> poseStack.mulPose(Axis.YP.rotationDegrees(90));
+            case WEST -> poseStack.mulPose(Axis.YP.rotationDegrees(270));
+            case UP -> poseStack.mulPose(Axis.XP.rotationDegrees(-90));
+            case DOWN -> poseStack.mulPose(Axis.XP.rotationDegrees(90));
+        }
+        poseStack.translate(0.0, -0.015625, 0.29);
+
+        Matrix4f mat = poseStack.last().pose();
+        VertexConsumer flameConsumer = buffer.getBuffer(SteelEngineFlameRenderType.PONDER_INSTANCE);
+
+        boolean cryo = engine.isRunningCryoFuel();
+        float[][] palette = cryo ? SteelEngineBlockEntity.CRYO_FLAME_COLORS : SteelEngineBlockEntity.FLAME_COLORS;
+        float[] colorRgb = palette[Math.min(15, Math.max(0, power))];
+        int r = (int) (colorRgb[0] * 255);
+        int g = (int) (colorRgb[1] * 255);
+        int b = (int) (colorRgb[2] * 255);
+        int outerAlpha = (int) (222 + (power / 15.0f) * 33);
+
+        if (power >= 2) {
+            float innerLength = flameLength * (0.50f + (power / 15.0f) * 0.18f);
+            float innerHalfSize = NOZZLE_BASE_RADIUS * 0.52f;
+            int coreAlpha = Math.min(255, outerAlpha + 24);
+            int coreR = cryo ? 218 : 255;
+            int coreG = 250;
+            int coreB = cryo ? 255 : 224;
+            renderStraightSquareFlameMesh(flameConsumer, mat, innerLength, innerHalfSize, coreR, coreG, coreB, coreAlpha, true);
+        }
+
+        renderStraightSquareFlameMesh(flameConsumer, mat, flameLength, NOZZLE_BASE_RADIUS, r, g, b, outerAlpha, false);
+        poseStack.popPose();
     }
 
     public static void renderActiveFlames(Camera camera, float partialTick) {

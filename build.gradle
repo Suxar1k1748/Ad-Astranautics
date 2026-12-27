@@ -192,6 +192,7 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.withType(ProcessResources).configureEach {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    exclude '**/*.bbmodel'
 }
 
 idea {

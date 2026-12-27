@@ -22,6 +22,7 @@ public class ContentInitializer implements AdAstranauticsModule {
 
         if (FMLEnvironment.dist.isClient()) {
             ContentClientInitializer.registerConfigScreen(modContainer);
+            ContentClientInitializer.registerPonder(modEventBus);
         }
 
         modEventBus.addListener(ContentInitializer::addCreative);

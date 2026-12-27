@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(targets = "earth.terrarium.adastra.common.network.packets.ServerboundSetStationPacket$Type", remap = false)
 public abstract class ServerboundSetStationPacketTypeMixin {
 
-    // В пакете выбора станции Ad Astra проверяет distanceToSqr до pos блока, который на корабле лежит в плоте (~20M)
+    // в пакете выбора станции Ad Astra проверяет distanceToSqr до pos блока, который на корабле лежит в плоте (~20M)
     @WrapOperation(
             method = "lambda$handle$0",
             at = @At(

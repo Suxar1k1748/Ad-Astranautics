@@ -29,15 +29,23 @@ public abstract class ClientSubLevelBoundsMixin {
                     localBox = plot.getBoundingBox();
                 }
                 if (localBox != null && localBox != BoundingBox3i.EMPTY) {
-                    double dx = self.logicalPose().position().x() - self.lastPose().position().x();
-                    double dy = self.logicalPose().position().y() - self.lastPose().position().y();
-                    double dz = self.logicalPose().position().z() - self.lastPose().position().z();
-                    double stepSq = dx * dx + dy * dy + dz * dz;
+                    boolean hasLastPose = self.lastPose() != null;
+                    double stepSq = 0.0;
+                    if (hasLastPose) {
+                        double dx = self.logicalPose().position().x() - self.lastPose().position().x();
+                        double dy = self.logicalPose().position().y() - self.lastPose().position().y();
+                        double dz = self.logicalPose().position().z() - self.lastPose().position().z();
+                        stepSq = dx * dx + dy * dy + dz * dz;
+                    }
                     if (stepSq > 1.0 || original == null) {
                         BoundingBox3d expanded = new BoundingBox3d(localBox);
                         expanded.transform(self.logicalPose());
-                        double pad = Math.min(64.0, Math.sqrt(stepSq) * 1.5 + 4.0);
-                        expanded.expand(pad, expanded);
+                        if (hasLastPose && stepSq > 1.0) {
+                            BoundingBox3d prevExpanded = new BoundingBox3d(localBox);
+                            prevExpanded.transform(self.lastPose());
+                            expanded.expandTo(prevExpanded);
+                        }
+                        expanded.expand(4.0);
                         cir.setReturnValue(expanded);
                     }
                 }

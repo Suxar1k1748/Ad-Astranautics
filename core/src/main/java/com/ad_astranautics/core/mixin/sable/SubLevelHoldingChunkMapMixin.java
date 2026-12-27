@@ -61,26 +61,25 @@ public abstract class SubLevelHoldingChunkMapMixin {
 
     @Inject(method = "updateChunkStatus", at = @At("HEAD"), cancellable = true)
     private void ad_astranautics$cancelSpaceUpdateChunkStatus(ChunkPos chunkPos, boolean loaded, CallbackInfo ci) {
-        if (this.level != null && SpaceUtil.isSpaceLevel(this.level)) {
+        // блокируем только выгрузку в космосе, иначе недогруженные плоты застрянут на диске
+        if (!loaded && this.level != null && SpaceUtil.isSpaceLevel(this.level)) {
             ci.cancel();
         }
     }
 
-    // выкидываем старую holding-копию, если корабль уже есть в контейнере или верфи, иначе аллокация плота упадет
+    // sable 2.0.7 уже проверяет текущий контейнер, здесь добиваем копии кораблей из других измерений
     @Inject(method = "loadHoldingSubLevel", at = @At("HEAD"), cancellable = true)
     private void ad_astranautics$skipAlreadyLoadedHolding(HoldingSubLevel holding, CallbackInfo ci) {
-        if (holding == null) return;
+        if (holding == null || this.level == null) return;
         UUID uuid = holding.data().uuid();
-        SubLevel live = this.container != null ? this.container.getSubLevel(uuid) : null;
-        if (live == null && this.level != null) live = PlotLifecycleHelper.getShip(this.level.getServer(), uuid);
-        // даже removed корабль ещё держит плот
-        if (live != null) {
+        SubLevel live = PlotLifecycleHelper.getShip(this.level.getServer(), uuid);
+        if (live != null && live.getLevel() != this.level) {
             this.allHoldingSubLevels.remove(uuid);
             if (holding.pointer() != null && this.queuedDeletion != null) {
                 this.queuedDeletion.add(holding.pointer());
             }
-            LOGGER.warn("[AdAstranautics] Dropping stale holding copy of sub-level {} in {}: the ship is already loaded.",
-                    uuid, this.level != null ? this.level.dimension().location() : "?");
+            LOGGER.warn("Dropping stale holding copy of sub-level {} in {}: already loaded in another dimension.",
+                    uuid, this.level.dimension().location());
             ci.cancel();
         }
     }

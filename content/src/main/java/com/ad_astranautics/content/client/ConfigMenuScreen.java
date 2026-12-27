@@ -1,11 +1,22 @@
 package com.ad_astranautics.content.client;
 
 import com.ad_astranautics.core.config.Config;
+import com.ad_astranautics.core.orbit.OrbitManager;
 import me.shedaniel.clothconfig2.api.ConfigBuilder;
 import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
+import me.shedaniel.clothconfig2.api.Requirement;
+import me.shedaniel.clothconfig2.gui.entries.BooleanListEntry;
+import me.shedaniel.clothconfig2.gui.entries.IntegerSliderEntry;
+import me.shedaniel.clothconfig2.impl.builders.SubCategoryBuilder;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
 
 public class ConfigMenuScreen {
 
@@ -13,6 +24,8 @@ public class ConfigMenuScreen {
         ConfigBuilder builder = ConfigBuilder.create()
                 .setParentScreen(parent)
                 .setTitle(Component.translatable("config.ad_astranautics.title"));
+
+        boolean inWorld = Minecraft.getInstance().level != null;
 
         Config.GraphicsPreset initialPreset = Config.getPreset();
         boolean initialClouds = Config.isCloudsEnabled();
@@ -46,6 +59,18 @@ public class ConfigMenuScreen {
         boolean[] valCustomSky = new boolean[]{initialCustomSky};
         boolean[] valVanillaSunMoon = new boolean[]{initialVanillaSunMoon};
 
+        boolean initialAutoAdapt = Config.isAutoAdaptWorldHeightEnabled();
+        boolean initialUseEarthScaling = Config.isUseEarthScalingForOtherPlanets();
+        boolean[] valAutoAdapt = new boolean[]{initialAutoAdapt};
+        boolean[] valUseEarthScaling = new boolean[]{initialUseEarthScaling};
+
+        Map<String, Integer> valExitHeights = new LinkedHashMap<>();
+        Map<String, Integer> valEntryHeights = new LinkedHashMap<>();
+        for (Config.PlanetHeightDefaults defaults : Config.CONFIGURABLE_PLANETS) {
+            valExitHeights.put(defaults.id(), Config.getConfiguredExitHeight(defaults.id(), defaults.defaultExit()));
+            valEntryHeights.put(defaults.id(), Config.getConfiguredEntryHeight(defaults.id(), defaults.defaultEntry()));
+        }
+
         builder.setSavingRunnable(() -> {
             boolean presetChanged = selectedPreset[0] != initialPreset;
             if (presetChanged) {
@@ -67,6 +92,25 @@ public class ConfigMenuScreen {
             }
             if (Config.CLIENT_SPEC.isLoaded()) {
                 Config.CLIENT_SPEC.save();
+            }
+
+            if (!inWorld && Config.COMMON_SPEC.isLoaded()) {
+                Config.COMMON.autoAdaptWorldHeight.set(valAutoAdapt[0]);
+                Config.COMMON.useEarthScalingForOtherPlanets.set(valUseEarthScaling[0]);
+                for (Config.PlanetHeightDefaults defaults : Config.CONFIGURABLE_PLANETS) {
+                    int exitH = valExitHeights.getOrDefault(defaults.id(), defaults.defaultExit());
+                    int entryH = Math.min(
+                            valEntryHeights.getOrDefault(defaults.id(), defaults.defaultEntry()),
+                            exitH - Config.MIN_ENTRY_EXIT_GAP
+                    );
+                    entryH = Math.max(Config.MIN_ENTRY_HEIGHT, entryH);
+                    var exitCfg = Config.COMMON.planetExitHeights.get(defaults.id());
+                    var entryCfg = Config.COMMON.planetEntryHeights.get(defaults.id());
+                    if (exitCfg != null) exitCfg.set(exitH);
+                    if (entryCfg != null) entryCfg.set(entryH);
+                }
+                Config.COMMON_SPEC.save();
+                OrbitManager.recomputeResolvedHeights(null);
             }
         });
 
@@ -173,6 +217,154 @@ public class ConfigMenuScreen {
                 })
                 .build());
 
+        ConfigCategory serverCategory = builder.getOrCreateCategory(Component.translatable("config.ad_astranautics.category.server"));
+        Requirement outsideWorldReq = () -> !inWorld;
+
+        if (inWorld) {
+            serverCategory.addEntry(entryBuilder.startTextDescription(
+                    Component.translatable("config.ad_astranautics.server.locked_in_world")
+                            .withStyle(ChatFormatting.GOLD))
+                    .build());
+        }
+
+        serverCategory.addEntry(entryBuilder.startBooleanToggle(
+                Component.translatable("config.ad_astranautics.option.auto_adapt_world_height"),
+                initialAutoAdapt)
+                .setDefaultValue(true)
+                .setTooltip(Component.translatable("config.ad_astranautics.option.auto_adapt_world_height.tooltip"))
+                .setRequirement(outsideWorldReq)
+                .setSaveConsumer(val -> valAutoAdapt[0] = val)
+                .build());
+
+        Config.PlanetHeightDefaults earthDefaults = Config.getPlanetDefaults("earth");
+        int earthInitExit = valExitHeights.get("earth");
+        int earthInitEntry = valEntryHeights.get("earth");
+
+        IntegerSliderEntry earthExitEntry = entryBuilder.startIntSlider(
+                Component.translatable("config.ad_astranautics.option.planet_exit_height",
+                        Component.translatable("ad_astranautics.planet_scanner.planet.earth.name")),
+                earthInitExit,
+                Config.MIN_EXIT_HEIGHT,
+                Config.MAX_EXIT_HEIGHT)
+                .setDefaultValue(earthDefaults != null ? earthDefaults.defaultExit() : 3000)
+                .setTextGetter(v -> Component.translatable("config.ad_astranautics.unit.blocks", v))
+                .setTooltip(Component.translatable("config.ad_astranautics.option.planet_exit_height.tooltip"))
+                .setRequirement(outsideWorldReq)
+                .setSaveConsumer(val -> valExitHeights.put("earth", val))
+                .build();
+        serverCategory.addEntry(earthExitEntry);
+
+        IntegerSliderEntry earthEntryEntry = entryBuilder.startIntSlider(
+                Component.translatable("config.ad_astranautics.option.planet_entry_height",
+                        Component.translatable("ad_astranautics.planet_scanner.planet.earth.name")),
+                earthInitEntry,
+                Config.MIN_ENTRY_HEIGHT,
+                Config.MAX_ENTRY_HEIGHT)
+                .setDefaultValue(earthDefaults != null ? earthDefaults.defaultEntry() : 2800)
+                .setTextGetter(v -> Component.translatable("config.ad_astranautics.unit.blocks", v))
+                .setTooltip(Component.translatable("config.ad_astranautics.option.planet_entry_height.tooltip"))
+                .setRequirement(outsideWorldReq)
+                .setErrorSupplier(v -> {
+                    int exitVal = earthExitEntry.getValue();
+                    if (v > exitVal - Config.MIN_ENTRY_EXIT_GAP) {
+                        return Optional.of(Component.translatable("config.ad_astranautics.error.entry_above_exit", Config.MIN_ENTRY_EXIT_GAP));
+                    }
+                    return Optional.empty();
+                })
+                .setSaveConsumer(val -> valEntryHeights.put("earth", val))
+                .build();
+        serverCategory.addEntry(earthEntryEntry);
+
+        BooleanListEntry useEarthScalingEntry = entryBuilder.startBooleanToggle(
+                Component.translatable("config.ad_astranautics.option.use_earth_scaling"),
+                initialUseEarthScaling)
+                .setDefaultValue(true)
+                .setTooltip(Component.translatable("config.ad_astranautics.option.use_earth_scaling.tooltip"))
+                .setRequirement(outsideWorldReq)
+                .setSaveConsumer(val -> valUseEarthScaling[0] = val)
+                .build();
+        serverCategory.addEntry(useEarthScalingEntry);
+
+        SubCategoryBuilder otherPlanetsSub = entryBuilder.startSubCategory(
+                Component.translatable("config.ad_astranautics.subcategory.other_planets"))
+                .setExpanded(false)
+                .setTooltip(Component.translatable("config.ad_astranautics.subcategory.other_planets.tooltip"));
+
+        Requirement perPlanetReq = () -> !inWorld && !useEarthScalingEntry.getValue();
+
+        for (Config.PlanetHeightDefaults defaults : Config.CONFIGURABLE_PLANETS) {
+            if ("earth".equals(defaults.id())) {
+                continue;
+            }
+            Component planetName = Component.translatable("ad_astranautics.planet_scanner.planet." + defaults.id() + ".name");
+
+            IntegerSliderEntry planetExitSlider = entryBuilder.startIntSlider(
+                    Component.translatable("config.ad_astranautics.option.planet_exit_height", planetName),
+                    valExitHeights.get(defaults.id()),
+                    Config.MIN_EXIT_HEIGHT,
+                    Config.MAX_EXIT_HEIGHT)
+                    .setDefaultValue(defaults.defaultExit())
+                    .setTextGetter(v -> Component.translatable("config.ad_astranautics.unit.blocks", v))
+                    .setRequirement(perPlanetReq)
+                    .setTooltipSupplier(v -> buildPlanetTooltip(
+                            "config.ad_astranautics.option.planet_exit_height.tooltip",
+                            defaults.defaultExit(),
+                            true,
+                            useEarthScalingEntry.getValue(),
+                            earthExitEntry.getValue(),
+                            earthEntryEntry.getValue()))
+                    .setSaveConsumer(val -> valExitHeights.put(defaults.id(), val))
+                    .build();
+            otherPlanetsSub.add(planetExitSlider);
+
+            IntegerSliderEntry planetEntrySlider = entryBuilder.startIntSlider(
+                    Component.translatable("config.ad_astranautics.option.planet_entry_height", planetName),
+                    valEntryHeights.get(defaults.id()),
+                    Config.MIN_ENTRY_HEIGHT,
+                    Config.MAX_ENTRY_HEIGHT)
+                    .setDefaultValue(defaults.defaultEntry())
+                    .setTextGetter(v -> Component.translatable("config.ad_astranautics.unit.blocks", v))
+                    .setRequirement(perPlanetReq)
+                    .setErrorSupplier(v -> {
+                        if (!useEarthScalingEntry.getValue() && v > planetExitSlider.getValue() - Config.MIN_ENTRY_EXIT_GAP) {
+                            return Optional.of(Component.translatable("config.ad_astranautics.error.entry_above_exit", Config.MIN_ENTRY_EXIT_GAP));
+                        }
+                        return Optional.empty();
+                    })
+                    .setTooltipSupplier(v -> buildPlanetTooltip(
+                            "config.ad_astranautics.option.planet_entry_height.tooltip",
+                            defaults.defaultEntry(),
+                            false,
+                            useEarthScalingEntry.getValue(),
+                            earthExitEntry.getValue(),
+                            earthEntryEntry.getValue()))
+                    .setSaveConsumer(val -> valEntryHeights.put(defaults.id(), val))
+                    .build();
+            otherPlanetsSub.add(planetEntrySlider);
+        }
+
+        serverCategory.addEntry(otherPlanetsSub.build());
+
         return builder.build();
+    }
+
+    private static Optional<Component[]> buildPlanetTooltip(
+            String baseTooltipKey,
+            int planetDefault,
+            boolean isExit,
+            boolean useEarthScaling,
+            int earthExit,
+            int earthEntry
+    ) {
+        if (!useEarthScaling) {
+            return Optional.of(new Component[]{Component.translatable(baseTooltipKey)});
+        }
+        double scale = isExit ? (earthExit / 3000.0) : (earthEntry / 2800.0);
+        int scaled = (int) Math.round(planetDefault * scale);
+        return Optional.of(new Component[]{
+                Component.translatable(baseTooltipKey),
+                Component.translatable("config.ad_astranautics.option.scaled_preview", scaled)
+                        .withStyle(ChatFormatting.AQUA)
+        });
     }
 }

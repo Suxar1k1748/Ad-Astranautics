@@ -2,6 +2,7 @@ package com.ad_astranautics.core.client.notice;
 
 import com.ad_astranautics.core.AdAstranauticsConstants;
 import com.ad_astranautics.core.config.Config;
+import com.ad_astranautics.core.notice.AlphaNoticeInfo;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -13,21 +14,94 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.VersionChecker;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import org.jetbrains.annotations.Nullable;
+
+import java.lang.ref.WeakReference;
 
 @EventBusSubscriber(modid = AdAstranauticsConstants.MODID, value = Dist.CLIENT)
 public final class AlphaNoticeTitleButtonHandler {
 
+    public record AvailableUpdate(
+            String currentVersion,
+            String targetVersion,
+            String url
+    ) {}
+
     private static boolean autoShownThisSession = false;
+    private static boolean autoShownUpdateThisSession = false;
+    private static boolean updateCheckFinished = false;
+    @Nullable
+    private static AvailableUpdate cachedAvailableUpdate = null;
+    @Nullable
+    private static WeakReference<Button> titleNoticeButtonRef = null;
 
     private AlphaNoticeTitleButtonHandler() {}
+
+    @Nullable
+    public static AvailableUpdate getAvailableUpdate() {
+        pollUpdateStatus();
+        return cachedAvailableUpdate;
+    }
+
+    private static VersionChecker.Status pollUpdateStatus() {
+        if (updateCheckFinished) {
+            return cachedAvailableUpdate != null ? VersionChecker.Status.OUTDATED : VersionChecker.Status.UP_TO_DATE;
+        }
+        var containerOpt = ModList.get().getModContainerById(AdAstranauticsConstants.MODID);
+        if (containerOpt.isEmpty()) {
+            updateCheckFinished = true;
+            cachedAvailableUpdate = null;
+            return VersionChecker.Status.FAILED;
+        }
+        VersionChecker.CheckResult result = VersionChecker.getResult(containerOpt.get().getModInfo());
+        if (result == null || result.status() == VersionChecker.Status.PENDING) {
+            return VersionChecker.Status.PENDING;
+        }
+        updateCheckFinished = true;
+        VersionChecker.Status status = result.status();
+        if ((status == VersionChecker.Status.OUTDATED || status == VersionChecker.Status.BETA_OUTDATED)
+                && result.target() != null) {
+            String current = AlphaNoticeInfo.getCurrentModVersion();
+            String target = result.target().toString();
+            String rawUrl = result.url();
+            String url = (rawUrl != null && (rawUrl.startsWith("https://") || rawUrl.startsWith("http://")))
+                    ? rawUrl
+                    : AlphaNoticeInfo.NEW_CURSEFORGE_URL;
+            cachedAvailableUpdate = new AvailableUpdate(current, target, url);
+        } else {
+            cachedAvailableUpdate = null;
+        }
+        refreshTitleButtonTooltip();
+        return status;
+    }
+
+    private static void refreshTitleButtonTooltip() {
+        Button btn = titleNoticeButtonRef != null ? titleNoticeButtonRef.get() : null;
+        if (btn == null) {
+            return;
+        }
+        if (!Config.isUpdatePopupDisabled() && cachedAvailableUpdate != null) {
+            btn.setTooltip(Tooltip.create(Component.translatable(
+                    "ad_astranautics.alpha_notice.update.title_tooltip",
+                    cachedAvailableUpdate.targetVersion()
+            )));
+        } else {
+            btn.setTooltip(Tooltip.create(Component.translatable("ad_astranautics.alpha_notice.title_button_tooltip")));
+        }
+    }
 
     @SubscribeEvent
     public static void onScreenInitPost(ScreenEvent.Init.Post event) {
         if (!(event.getScreen() instanceof TitleScreen titleScreen)) {
             return;
         }
+
+        pollUpdateStatus();
 
         int btnSize = 20;
         int btnX = titleScreen.width - 26;
@@ -42,11 +116,23 @@ public final class AlphaNoticeTitleButtonHandler {
                         new AlphaNoticeScreen(titleScreen, true, btnX + btnSize * 0.5f, btnY + btnSize * 0.5f)
                 )
         );
-        noticeButton.setTooltip(Tooltip.create(Component.translatable("ad_astranautics.alpha_notice.title_button_tooltip")));
+        titleNoticeButtonRef = new WeakReference<>(noticeButton);
+        refreshTitleButtonTooltip();
         event.addListener(noticeButton);
 
-        if (!autoShownThisSession && !Config.isAlphaNoticeShown()) {
-            autoShownThisSession = true;
+        boolean shouldOpenNotice = !autoShownThisSession && Config.hasUnseenNoticeVersion();
+        AvailableUpdate pendingUpdate = (!autoShownUpdateThisSession && !Config.isUpdatePopupDisabled())
+                ? cachedAvailableUpdate
+                : null;
+
+        // открываем автоматически для новых игроков, при обновлении мода или при выходе новой версии
+        if (shouldOpenNotice || pendingUpdate != null) {
+            if (shouldOpenNotice) {
+                autoShownThisSession = true;
+            }
+            if (pendingUpdate != null) {
+                autoShownUpdateThisSession = true;
+            }
             Minecraft mc = Minecraft.getInstance();
             mc.tell(() -> {
                 if (mc.screen instanceof TitleScreen currentTitle) {
@@ -54,10 +140,44 @@ public final class AlphaNoticeTitleButtonHandler {
                             currentTitle,
                             false,
                             currentTitle.width * 0.5f,
-                            currentTitle.height * 0.5f
+                            currentTitle.height * 0.5f,
+                            pendingUpdate
                     ));
                 }
             });
+        }
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        if (autoShownUpdateThisSession) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof TitleScreen) && !(mc.screen instanceof AlphaNoticeScreen)) {
+            return;
+        }
+        // VersionChecker работает в фоне и может закончить уже после открытия главного меню
+        pollUpdateStatus();
+        if (!updateCheckFinished) {
+            return;
+        }
+        if (cachedAvailableUpdate == null || Config.isUpdatePopupDisabled()) {
+            autoShownUpdateThisSession = true;
+            return;
+        }
+        autoShownUpdateThisSession = true;
+        AvailableUpdate update = cachedAvailableUpdate;
+        if (mc.screen instanceof AlphaNoticeScreen noticeScreen) {
+            noticeScreen.showUpdatePopup(update);
+        } else if (mc.screen instanceof TitleScreen currentTitle) {
+            mc.setScreen(new AlphaNoticeScreen(
+                    currentTitle,
+                    false,
+                    currentTitle.width * 0.5f,
+                    currentTitle.height * 0.5f,
+                    update
+            ));
         }
     }
 
@@ -170,7 +290,7 @@ public final class AlphaNoticeTitleButtonHandler {
                 }
             }
 
-            if (Config.hasUnseenNoticeVersion()) {
+            if (Config.hasUnseenNoticeVersion() || (!Config.isUpdatePopupDisabled() && cachedAvailableUpdate != null)) {
                 renderUpdateDot(gg, getX() + 1, getY() + height - 6, 1.0f);
             }
         }

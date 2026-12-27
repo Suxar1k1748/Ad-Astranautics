@@ -13,6 +13,7 @@ import com.ad_astranautics.core.client.EarthSkyRenderer;
 import com.ad_astranautics.core.client.SpaceSkyRenderer;
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.orbit.OrbitManager;
+import com.ad_astranautics.core.orbit.PlanetFrame;
 import com.ad_astranautics.core.util.SpaceUtil;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
@@ -42,10 +43,12 @@ public class ClientLevelMixin {
         @Override
         public Vec3 getBrightnessDependentFogColor(Vec3 pFogColor, float pBrightness) {
             double y = Minecraft.getInstance().cameraEntity != null ? Minecraft.getInstance().cameraEntity.getY() : 64.0;
-            double exitY = OrbitManager.getExitHeight("minecraft:overworld");
+            OrbitManager.Planet earth = OrbitManager.getPlanet("earth");
+            double exitY = PlanetFrame.resolvedVisualExitY(earth);
+            double visualStart = PlanetFrame.surfaceVisualStartY(earth);
             double startY = Config.isCustomSkyEnabled()
-                    ? Math.max(500.0, exitY - 2400.0)
-                    : Math.max(1200.0, exitY - 1200.0);
+                    ? Math.max(visualStart, exitY - 2400.0)
+                    : Math.max(visualStart + 700.0, exitY - 1200.0);
             if (y >= startY) {
                 float factor = (float) Mth.clamp((y - startY) / Math.max(1.0, exitY - startY), 0.0, 1.0);
                 Vec3 base = pFogColor.multiply((double)(pBrightness * 0.94F + 0.06F), (double)(pBrightness * 0.94F + 0.06F), (double)(pBrightness * 0.91F + 0.09F));
@@ -88,7 +91,9 @@ public class ClientLevelMixin {
         String dimPath = level.dimension().location().getPath();
         boolean isMoon = "ad_astra".equals(level.dimension().location().getNamespace()) && dimPath.equals("moon");
         double y = Minecraft.getInstance().cameraEntity.getY();
-        double fadeStart = customSky ? 500.0 : 1200.0;
+        OrbitManager.Planet planet = OrbitManager.getPlanet(level.dimension().location().toString());
+        double visualStart = PlanetFrame.surfaceVisualStartY(planet);
+        double fadeStart = customSky ? visualStart : Math.max(visualStart, PlanetFrame.resolvedVisualEntryY(planet) - 1600.0);
         if (isSpace || (isMoon && customSky) || y >= fadeStart + 400.0) {
             cir.setReturnValue(Vec3.ZERO);
         }
@@ -100,7 +105,9 @@ public class ClientLevelMixin {
             double y = Minecraft.getInstance().cameraEntity.getY();
             ClientLevel level = (ClientLevel) (Object) this;
             boolean customSky = Config.isCustomSkyEnabled();
-            double fadeStart = customSky ? 500.0 : 1200.0;
+            OrbitManager.Planet planet = OrbitManager.getPlanet(level.dimension().location().toString());
+            double visualStart = PlanetFrame.surfaceVisualStartY(planet);
+            double fadeStart = customSky ? visualStart : Math.max(visualStart, PlanetFrame.resolvedVisualEntryY(planet) - 1600.0);
             if (y >= fadeStart && y < fadeStart + 400.0 && !SpaceUtil.isSpaceLevel(level)) {
                 float skyFactor = (float) Mth.clamp((y - fadeStart) / 400.0, 0.0, 1.0);
                 Vec3 originalColor = cir.getReturnValue();
@@ -136,7 +143,9 @@ public class ClientLevelMixin {
                 return;
             }
 
-            double fadeStart = customSky ? 500.0 : 1200.0;
+            OrbitManager.Planet planet = OrbitManager.getPlanet(level.dimension().location().toString());
+            double visualStart = PlanetFrame.surfaceVisualStartY(planet);
+            double fadeStart = customSky ? visualStart : Math.max(visualStart, PlanetFrame.resolvedVisualEntryY(planet) - 1600.0);
             if (isSpace || y >= fadeStart) {
                 float starFactor = isSpace ? 1.0F : (float) Mth.clamp((y - fadeStart) / 400.0, 0.0, 1.0);
                 float originalBrightness = cir.getReturnValue();

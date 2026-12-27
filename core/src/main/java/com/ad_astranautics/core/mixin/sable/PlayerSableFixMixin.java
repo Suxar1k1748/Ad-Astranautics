@@ -1,10 +1,18 @@
 package com.ad_astranautics.core.mixin.sable;
 
-import com.ad_astranautics.core.sable.plot.PlotLifecycleHelper;
+import com.ad_astranautics.core.sable.ShipVolumeTracker;
+import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
+import com.ad_astranautics.core.util.ShipPoseUtil;
+import com.ad_astranautics.core.util.SpaceUtil;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,19 +21,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.Level;
-
 import java.util.List;
-import com.ad_astranautics.core.physics.SpacePhysicsManager;
-import com.ad_astranautics.core.sable.bridge.ShipSeatExtension;
-import com.ad_astranautics.core.util.SpaceUtil;
-import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
-import dev.ryanhcode.sable.sublevel.ServerSubLevel;
-import net.minecraft.world.entity.Pose;
-import net.minecraft.world.level.ChunkPos;
 
 @Mixin(value = Player.class, priority = 900)
 public abstract class PlayerSableFixMixin {
@@ -58,76 +54,28 @@ public abstract class PlayerSableFixMixin {
     private void ad_astranautics$crossDimensionCanInteract(BlockPos pos, double dist, CallbackInfoReturnable<Boolean> cir) {
         if (pos == null) return;
         Player player = (Player) (Object) this;
-        if (SpaceUtil.isSablePlotChunk(player.level(), pos)) {
-            SubLevel subLevel = null;
-            if (player.getServer() != null) {
-                subLevel = Sable.HELPER.getContaining(player.level(), pos);
-                if (subLevel == null) {
-                    subLevel = PlotLifecycleHelper.resolveSubLevel(player.getServer(), pos);
-                }
-            } else if (player.level().isClientSide()) {
-                SubLevelContainer container = SubLevelContainer.getContainer(player.level());
-                if (container != null) {
-                    ChunkPos chunkPos = new ChunkPos(pos);
-                    for (SubLevel s : container.getAllSubLevels()) {
-                        if (s.getPlot() != null && s.getPlot().contains(chunkPos)) {
-                            subLevel = s;
-                            break;
-                        }
-                    }
-                }
-                if (subLevel == null) {
-                    subLevel = Sable.HELPER.getContainingClient(pos);
-                }
-            }
-
-            if (subLevel != null && !subLevel.isRemoved() && subLevel.getLevel() == player.level()) {
-                double reach = this.blockInteractionRange() + dist;
-
-                // для сидящего в кресле берём локальную позицию сидушки, работает на любой скорости
-                if (player.getVehicle() instanceof ShipSeatExtension seat
-                        && seat.ad_astranautics$isBoundToShip()
-                        && subLevel.getUniqueId().equals(seat.ad_astranautics$getShipUuid())) {
-                    BlockPos seatPlotPos = seat.ad_astranautics$getPlotBlockPos();
-                    if (seatPlotPos != null) {
-                        Vec3 localEye = new Vec3(
-                                seatPlotPos.getX() + 0.5,
-                                seatPlotPos.getY() + 0.25 + player.getEyeHeight(),
-                                seatPlotPos.getZ() + 0.5
-                        );
-                        if (new AABB(pos).distanceToSqr(localEye) <= (reach + 1.5) * (reach + 1.5)) {
-                            cir.setReturnValue(true);
-                            return;
-                        }
-                    }
-                }
-
-                Vec3 eyePos = subLevel.logicalPose().transformPositionInverse(player.getEyePosition());
-                double speedPadding = 1.5;
-                if (subLevel instanceof ServerSubLevel ssl) {
-                    double speedPerTick = ssl.latestLinearVelocity.length() * 0.05;
-                    if (SpaceUtil.isSpaceLevel(player.level())) {
-                        double spaceSpeed = SpacePhysicsManager.getInstance().getLinearVelocity(ssl).length() * 0.05;
-                        if (spaceSpeed > speedPerTick) speedPerTick = spaceSpeed;
-                    }
-                    speedPadding += Math.min(128.0, speedPerTick * 3.0);
-                } else {
-                    double step = subLevel.logicalPose().position().distance(subLevel.lastPose().position());
-                    speedPadding += Math.min(128.0, step * 3.0);
-                }
-                double effectiveReach = reach + speedPadding;
-                boolean closeEnough = new AABB(pos).distanceToSqr(eyePos) <= effectiveReach * effectiveReach;
-                cir.setReturnValue(closeEnough);
-            }
+        Boolean inRange = ShipPoseUtil.isPlayerInPlotInteractionRange(
+                player, new AABB(pos), pos, this.blockInteractionRange() + dist
+        );
+        if (inRange != null) {
+            cir.setReturnValue(inRange);
         }
     }
 
-    // миксин player_standup в Sable часто цепляется за палубу под креслом и не даёт встать по Shift
+    // миксин player_standup в Sable проверяет блоки в мировых координатах и мешает вставать или приседать на Shift на плоту в космосе;
+    // проверяем реальные блоки плота в локальных координатах для STANDING и CROUCHING
     @Inject(method = "canPlayerFitWithinBlocksAndEntitiesWhen", at = @At("HEAD"), cancellable = true)
     private void ad_astranautics$allowDismountFromSeat(Pose pose, CallbackInfoReturnable<Boolean> cir) {
         Player player = (Player) (Object) this;
         if (pose == Pose.STANDING && player.getVehicle() instanceof ShipSeatExtension) {
             cir.setReturnValue(true);
+            return;
+        }
+        if ((pose == Pose.STANDING || pose == Pose.CROUCHING) && SpaceUtil.isSpaceLevel(player.level())) {
+            SubLevel tracking = Sable.HELPER.getTrackingSubLevel(player);
+            if (tracking != null) {
+                cir.setReturnValue(ShipVolumeTracker.canFitPoseInShip(player, tracking, pose));
+            }
         }
     }
 

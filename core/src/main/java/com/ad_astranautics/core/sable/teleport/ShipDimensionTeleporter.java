@@ -31,6 +31,7 @@ import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
+import dev.simulated_team.simulated.content.physics_staff.PhysicsStaffServerHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -64,7 +65,7 @@ import java.util.UUID;
 
 public final class ShipDimensionTeleporter {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger("AdAstranautics/MemDiag");
+    private static final Logger LOGGER = LoggerFactory.getLogger("AdAstranautics/Teleport");
 
     private record SeatedPassenger(Entity passenger, BlockPos plotPos, Vec3 worldSeatPos, ServerSubLevel subLevel) {}
     private record PendingMount(ServerPlayer player, SeatEntity seat, Vec3 worldSeatPos, @Nullable UUID shipUuid) {}
@@ -80,6 +81,7 @@ public final class ShipDimensionTeleporter {
         final List<Entity> standingEntities = new ArrayList<>();
         final Map<UUID, ServerSubLevel> standingEntityShip = new HashMap<>();
         final Set<UUID> handledEntities = new HashSet<>();
+        final Set<UUID> draggedShips = new HashSet<>();
         final Map<ServerSubLevel, ServerSubLevel> migratedShips = new LinkedHashMap<>();
     }
 
@@ -213,7 +215,13 @@ public final class ShipDimensionTeleporter {
         }
 
         MigrationState state = new MigrationState();
+        for (ServerSubLevel srcSub : compoundSubLevels) {
+            if (PhysicsStaffTracker.isSubLevelBeingDragged(srcSub.getUniqueId())) {
+                state.draggedShips.add(srcSub.getUniqueId());
+            }
+        }
         collectMigrationEntities(compoundSubLevels, sourceLevel, sourcePhysics, center, targetPosition, rot, isDestSpace, state);
+        stopStaffDraggingForAboardPlayers(sourceLevel, state);
         transferSubLevels(compoundSubLevels, sourceContainer, destinationContainer, sourceLevel, destLevel, center, targetPosition, rot, isDestSpace, state);
         resubmitMovedShipsPhysics(state.migratedShips.values(), destLevel, destPhysics, isDestSpace, state);
         restoreSeatedPassengers(destLevel, isDestSpace, state);
@@ -228,8 +236,8 @@ public final class ShipDimensionTeleporter {
         }
         mountSeatedPassengers(destLevel, state);
 
-        LOGGER.info(
-                "[AdAstranautics/MemDiag] [ShipWarp] {} -> {} | ships={}, seated={}, standing={}, retained={}",
+        LOGGER.debug(
+                "[ShipWarp] {} -> {} | ships={}, seated={}, standing={}, retained={}",
                 sourceLevel.dimension().location(),
                 destLevel.dimension().location(),
                 state.migratedShips.size(),
@@ -459,16 +467,23 @@ public final class ShipDimensionTeleporter {
             destPipeline.wakeUp(ssl);
             Vector3d lv = state.linVelocities.get(ssl.getUniqueId());
             Vector3d av = state.angVelocities.get(ssl.getUniqueId());
+            boolean wasDragged = state.draggedShips.contains(ssl.getUniqueId());
             if (!isDestSpace) {
                 destPipeline.resetVelocity(ssl);
                 PlayerTeleportHandler.scheduleShipVelocity(ssl, PlanetApproach.limitArrival(destLevel, lv), av);
-            } else if (!state.seatedPassengers.isEmpty()) {
-                // удерживаем скорость корабля на пару тиков пока клиент поднимает ClientLevel и садится в кресло
-                destPipeline.resetVelocity(ssl);
-                SpacePhysicsManager.getInstance().setVelocities(ssl, new Vector3d(), new Vector3d());
-                PlayerTeleportHandler.scheduleShipVelocity(ssl, lv, av, 6);
             } else {
-                SpacePhysicsManager.getInstance().setVelocities(ssl, lv, av);
+                if (wasDragged) {
+                    lv = clampSpaceExitVelocity(lv, true);
+                    av = clampSpaceExitAngularVelocity(av, true);
+                }
+                if (!state.seatedPassengers.isEmpty()) {
+                    // удерживаем скорость корабля на пару тиков пока клиент поднимает ClientLevel и садится в кресло
+                    destPipeline.resetVelocity(ssl);
+                    SpacePhysicsManager.getInstance().setVelocities(ssl, new Vector3d(), new Vector3d());
+                    PlayerTeleportHandler.scheduleShipVelocity(ssl, lv, av, 6);
+                } else {
+                    SpacePhysicsManager.getInstance().setVelocities(ssl, lv, av);
+                }
             }
             ssl.setLastNetworkedStopped(false);
             ssl.updateLastPose();
@@ -666,5 +681,51 @@ public final class ShipDimensionTeleporter {
                 migrated.setOldPosAndRot();
             }
         }
+    }
+
+    private static void stopStaffDraggingForAboardPlayers(ServerLevel sourceLevel, MigrationState state) {
+        if (sourceLevel == null) return;
+        PhysicsStaffServerHandler staffHandler = PhysicsStaffServerHandler.get(sourceLevel);
+        if (staffHandler == null) return;
+        for (SeatedPassenger sp : state.seatedPassengers) {
+            if (sp.passenger() instanceof ServerPlayer player) {
+                staffHandler.stopDragging(player.getUUID());
+            }
+        }
+        for (Entity entity : state.standingEntities) {
+            if (entity instanceof ServerPlayer player) {
+                staffHandler.stopDragging(player.getUUID());
+            }
+        }
+    }
+
+    public static Vector3d clampSpaceExitVelocity(@Nullable Vector3d vel, boolean wasDragged) {
+        if (vel == null || !Double.isFinite(vel.x) || !Double.isFinite(vel.y) || !Double.isFinite(vel.z)) {
+            return new Vector3d();
+        }
+        if (!wasDragged) {
+            return new Vector3d(vel);
+        }
+        double maxSpeed = 120.0;
+        double len = vel.length();
+        if (len > maxSpeed) {
+            return new Vector3d(vel).mul(maxSpeed / len);
+        }
+        return new Vector3d(vel);
+    }
+
+    public static Vector3d clampSpaceExitAngularVelocity(@Nullable Vector3d ang, boolean wasDragged) {
+        if (ang == null || !Double.isFinite(ang.x) || !Double.isFinite(ang.y) || !Double.isFinite(ang.z)) {
+            return new Vector3d();
+        }
+        if (!wasDragged) {
+            return new Vector3d(ang);
+        }
+        double maxAng = 8.0;
+        double len = ang.length();
+        if (len > maxAng) {
+            return new Vector3d(ang).mul(maxAng / len);
+        }
+        return new Vector3d(ang);
     }
 }

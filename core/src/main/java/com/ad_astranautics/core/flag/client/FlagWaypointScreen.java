@@ -1,7 +1,8 @@
-package com.ad_astranautics.core.client.flag;
+package com.ad_astranautics.core.flag.client;
 
 import com.ad_astranautics.core.flag.FlagWaypointClientHooks;
 import com.ad_astranautics.core.flag.FlagWaypointPresets;
+import com.ad_astranautics.core.network.SaveFlagItemC2SPayload;
 import com.ad_astranautics.core.network.SaveFlagWaypointC2SPayload;
 import com.ad_astranautics.core.network.ShareFlagWaypointC2SPayload;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
@@ -38,7 +39,7 @@ public class FlagWaypointScreen extends AbstractSimiScreen {
 
     private static final int SLIDER_REL_X = 8;
     private static final int SLIDER_REL_Y = 66;
-    private static final int SLIDER_W = 120;
+    private static final int SLIDER_W = 104;
     private static final int SLIDER_H = 6;
 
     private final ResourceKey<Level> storageDim;
@@ -46,13 +47,17 @@ public class FlagWaypointScreen extends AbstractSimiScreen {
     private final String blockId;
     private final int colorRgb;
     private final ItemStack flagIcon;
+    private final boolean itemMode;
+    private final int handOrdinal;
 
+    private boolean onlyThisDimension;
     private String currentName;
     private int distanceIndex;
     private boolean draggingSlider;
 
     private EditBox nameInput;
     private SelectionScrollInput distanceScroll;
+    private IconButton dimensionsButton;
     private IconButton confirmButton;
     private IconButton shareButton;
     private IconButton disableButton;
@@ -65,7 +70,11 @@ public class FlagWaypointScreen extends AbstractSimiScreen {
             int colorRgb,
             String initialName,
             int initialMaxDistance,
-            boolean existingWaypoint
+            boolean existingWaypoint,
+            boolean itemMode,
+            int handOrdinal,
+            List<ResourceLocation> availableDimensions,
+            List<ResourceLocation> visibleDimensions
     ) {
         super(Component.translatable("ad_astranautics.flag_waypoint.gui.title"));
         this.storageDim = storageDim;
@@ -73,6 +82,9 @@ public class FlagWaypointScreen extends AbstractSimiScreen {
         this.blockId = blockId != null ? blockId : "";
         this.colorRgb = colorRgb & 0xFFFFFF;
         this.flagIcon = resolveIcon(this.blockId);
+        this.itemMode = itemMode;
+        this.handOrdinal = handOrdinal;
+        this.onlyThisDimension = visibleDimensions != null && !visibleDimensions.isEmpty();
         this.currentName = initialName != null ? initialName : "";
         int effectiveDist = initialMaxDistance == 0 && !existingWaypoint
                 ? FlagWaypointPresets.DEFAULT_SUGGESTED_DISTANCE
@@ -82,10 +94,10 @@ public class FlagWaypointScreen extends AbstractSimiScreen {
 
     public static void registerOpener() {
         FlagWaypointClientHooks.registerScreenOpener((
-                waypointId, storageDim, upperPos, blockId, colorRgb, name, maxDistance, existingWaypoint, inviteOpen
+                waypointId, storageDim, upperPos, blockId, colorRgb, name, maxDistance, existingWaypoint, inviteOpen, itemMode, handOrdinal, availableDimensions, visibleDimensions
         ) -> Minecraft.getInstance().setScreen(
                 new FlagWaypointScreen(
-                        waypointId, storageDim, upperPos, blockId, colorRgb, name, maxDistance, existingWaypoint
+                        waypointId, storageDim, upperPos, blockId, colorRgb, name, maxDistance, existingWaypoint, itemMode, handOrdinal, availableDimensions, visibleDimensions
                 )
         ));
     }
@@ -125,7 +137,7 @@ public class FlagWaypointScreen extends AbstractSimiScreen {
             distanceOptions.add(FlagWaypointPresets.formatPresetLabel(preset));
         }
 
-        distanceScroll = new SelectionScrollInput(x + 6, y + 53, 124, 12);
+        distanceScroll = new SelectionScrollInput(x + 6, y + 53, 108, 12);
         distanceScroll.forOptions(distanceOptions)
                 .titled(Component.translatable("ad_astranautics.flag_waypoint.gui.distance_label"))
                 .calling(this::onDistanceIndexChanged);
@@ -134,9 +146,18 @@ public class FlagWaypointScreen extends AbstractSimiScreen {
 
         int btnY = y + BACKGROUND.getHeight() - 24;
 
+        dimensionsButton = new IconButton(x + SLIDER_REL_X + SLIDER_W + 3, btnY, getDimensionIcon());
+        updateDimensionButtonState();
+        dimensionsButton.withCallback(this::toggleDimensionVisibility);
+        addRenderableWidget(dimensionsButton);
+
         shareButton = new IconButton(x + BACKGROUND.getWidth() - 82, btnY, AllIcons.I_SEND_ONLY);
         shareButton.setToolTip(Component.translatable("ad_astranautics.flag_waypoint.gui.share_tooltip"));
         shareButton.withCallback(this::shareInChat);
+        if (itemMode) {
+            shareButton.visible = false;
+            shareButton.active = false;
+        }
         addRenderableWidget(shareButton);
 
         disableButton = new IconButton(x + BACKGROUND.getWidth() - 62, btnY, AllIcons.I_TRASH);
@@ -148,6 +169,27 @@ public class FlagWaypointScreen extends AbstractSimiScreen {
         confirmButton.setToolTip(Component.translatable("ad_astranautics.flag_waypoint.gui.confirm_tooltip"));
         confirmButton.withCallback(this::confirmAndClose);
         addRenderableWidget(confirmButton);
+    }
+
+    private AllIcons getDimensionIcon() {
+        return onlyThisDimension ? AllIcons.I_CONFIG_LOCKED : AllIcons.I_CONFIG_UNLOCKED;
+    }
+
+    private void updateDimensionButtonState() {
+        if (dimensionsButton == null) {
+            return;
+        }
+        dimensionsButton.setIcon(getDimensionIcon());
+        dimensionsButton.setToolTip(Component.translatable(
+                onlyThisDimension
+                        ? "ad_astranautics.flag_waypoint.gui.dims_mode_local"
+                        : "ad_astranautics.flag_waypoint.gui.dims_mode_everywhere"
+        ));
+    }
+
+    private void toggleDimensionVisibility() {
+        onlyThisDimension = !onlyThisDimension;
+        updateDimensionButtonState();
     }
 
     private void onDistanceIndexChanged(int idx) {
@@ -289,28 +331,54 @@ public class FlagWaypointScreen extends AbstractSimiScreen {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    private List<ResourceLocation> buildVisibleDimensionsPayload() {
+        return onlyThisDimension && storageDim != null ? List.of(storageDim.location()) : List.of();
+    }
+
     private void confirmAndClose() {
         int chosenDistance = FlagWaypointPresets.distanceAt(distanceIndex);
-        PacketDistributor.sendToServer(new SaveFlagWaypointC2SPayload(
-                storageDim,
-                upperPos,
-                blockId,
-                colorRgb,
-                nameInput.getValue(),
-                chosenDistance
-        ));
+        List<ResourceLocation> dims = buildVisibleDimensionsPayload();
+        if (itemMode) {
+            PacketDistributor.sendToServer(new SaveFlagItemC2SPayload(
+                    handOrdinal,
+                    nameInput.getValue(),
+                    chosenDistance,
+                    dims
+            ));
+        } else {
+            PacketDistributor.sendToServer(new SaveFlagWaypointC2SPayload(
+                    storageDim,
+                    upperPos,
+                    blockId,
+                    colorRgb,
+                    nameInput.getValue(),
+                    chosenDistance,
+                    dims
+            ));
+        }
         onClose();
     }
 
     private void disableWaypoint() {
-        PacketDistributor.sendToServer(new SaveFlagWaypointC2SPayload(
-                storageDim,
-                upperPos,
-                blockId,
-                colorRgb,
-                nameInput.getValue(),
-                0
-        ));
+        List<ResourceLocation> dims = buildVisibleDimensionsPayload();
+        if (itemMode) {
+            PacketDistributor.sendToServer(new SaveFlagItemC2SPayload(
+                    handOrdinal,
+                    nameInput.getValue(),
+                    0,
+                    dims
+            ));
+        } else {
+            PacketDistributor.sendToServer(new SaveFlagWaypointC2SPayload(
+                    storageDim,
+                    upperPos,
+                    blockId,
+                    colorRgb,
+                    nameInput.getValue(),
+                    0,
+                    dims
+            ));
+        }
         onClose();
     }
 

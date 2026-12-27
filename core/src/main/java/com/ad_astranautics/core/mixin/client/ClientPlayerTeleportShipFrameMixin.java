@@ -1,11 +1,11 @@
 package com.ad_astranautics.core.mixin.client;
 
+import com.ad_astranautics.core.sable.ShipVolumeTracker;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.mixinterface.entity.entity_sublevel_collision.EntityMovementExtension;
 import dev.ryanhcode.sable.sublevel.SubLevel;
-import dev.ryanhcode.sable.sublevel.plot.LevelPlot;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -68,6 +68,7 @@ public abstract class ClientPlayerTeleportShipFrameMixin {
             return original.call(x, y, z, yRot, xRot, onGround);
         }
         ((EntityMovementExtension) player).sable$setTrackingSubLevel(ship);
+        ShipVolumeTracker.markAlignedToPose(player, ship, ship.logicalPose());
         // если игрок уже сошел с корабля, подтверждаем в мировых координатах
         if (!ad_astranautics$isAboard(ship, player.getBoundingBox().getCenter())) {
             return original.call(x, y, z, yRot, xRot, onGround);
@@ -78,9 +79,6 @@ public abstract class ClientPlayerTeleportShipFrameMixin {
 
     @Unique
     private static boolean ad_astranautics$isAboard(SubLevel ship, Vec3 worldPoint) {
-        LevelPlot plot = ship.getPlot();
-        if (plot == null || plot.getBoundingBox() == null) return false;
-        Vec3 local = ship.logicalPose().transformPositionInverse(worldPoint);
-        return plot.getBoundingBox().toAABB().inflate(1.5).contains(local);
+        return ShipVolumeTracker.isPointInShipVolume(ship, ship.logicalPose(), worldPoint, 1.5);
     }
 }

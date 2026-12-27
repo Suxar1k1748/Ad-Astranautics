@@ -2,10 +2,15 @@ package com.ad_astranautics.core.mixin.client;
 
 import com.ad_astranautics.core.client.ShipSeatCameraState;
 import com.ad_astranautics.core.client.SpaceSkyRenderer;
+import com.ad_astranautics.core.client.SoundEngineFreshCameraSync;
+import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.joml.Matrix4f;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -14,6 +19,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
+
+    @Shadow @Final private Minecraft minecraft;
+    @Shadow @Final private Camera mainCamera;
 
     @Unique
     private boolean ad_astranautics$captureLevelProj = false;
@@ -43,6 +51,11 @@ public abstract class GameRendererMixin {
     )
     private void ad_astranautics$endSeatCameraLookup(DeltaTracker deltaTracker, CallbackInfo ci) {
         ShipSeatCameraState.endSeatLookup();
+        if (this.minecraft != null && this.minecraft.level != null && !this.minecraft.isPaused()
+                && this.minecraft.getSoundManager() instanceof SoundManagerAccessor accessor
+                && accessor.ad_astranautics$getSoundEngine() instanceof SoundEngineFreshCameraSync sync) {
+            sync.ad_astranautics$syncFromFreshCamera(this.mainCamera);
+        }
     }
 
     // берем чистую матрицу проекции до bobHurt и bobView чтобы небо не качалось при ходьбе

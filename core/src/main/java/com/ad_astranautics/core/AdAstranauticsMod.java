@@ -1,7 +1,7 @@
 package com.ad_astranautics.core;
 
 import com.ad_astranautics.core.api.AdAstranauticsModule;
-import com.ad_astranautics.core.client.flag.FlagWaypointScreen;
+import com.ad_astranautics.core.flag.client.FlagWaypointScreen;
 import com.ad_astranautics.core.compat.AdAstraCompat;
 import com.ad_astranautics.core.config.Config;
 import com.ad_astranautics.core.sable.plot.SpaceSubLevelTickets;
@@ -29,6 +29,7 @@ public class AdAstranauticsMod {
     public AdAstranauticsMod(IEventBus modEventBus, ModContainer modContainer) {
         SpaceSubLevelTickets.init();
         modContainer.registerConfig(ModConfig.Type.CLIENT, Config.CLIENT_SPEC);
+        modContainer.registerConfig(ModConfig.Type.COMMON, Config.COMMON_SPEC);
         modContainer.registerConfig(ModConfig.Type.SERVER, Config.SERVER_SPEC);
 
         initModules(modEventBus, modContainer);

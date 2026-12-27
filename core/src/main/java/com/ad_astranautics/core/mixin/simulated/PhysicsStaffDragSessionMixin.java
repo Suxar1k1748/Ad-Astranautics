@@ -54,6 +54,22 @@ public abstract class PhysicsStaffDragSessionMixin {
         ServerLevel level = this.subLevel.getLevel();
         if (this.subLevel.isRemoved() || level == null) {
             PhysicsStaffTracker.untrack(this.subLevel.getUniqueId());
+            if (this.constraint != null) {
+                this.constraint.remove();
+                this.constraint = null;
+            }
+            ci.cancel();
+            return;
+        }
+
+        Player player = level.getPlayerByUUID(this.playerUUID);
+        if (player == null || player.level() != level) {
+            PhysicsStaffTracker.untrack(this.subLevel.getUniqueId());
+            if (this.constraint != null) {
+                this.constraint.remove();
+                this.constraint = null;
+            }
+            ci.cancel();
             return;
         }
 
@@ -65,28 +81,23 @@ public abstract class PhysicsStaffDragSessionMixin {
             this.constraint = null;
         }
 
-        Player player = level.getPlayerByUUID(this.playerUUID);
         Quaterniond safeOrientation = ad_astranautics$normalizeSafe(this.orientation);
 
-        Vector3d worldGoal = null;
-        boolean anchoredAtWorldGoal = false;
-        if (player != null) {
-            double pt = physicsSystem.getPartialPhysicsTick();
-            double eyeX = Mth.lerp(pt, player.xOld, player.getX());
-            double eyeY = Mth.lerp(pt, player.yOld, player.getY()) + player.getEyeHeight();
-            double eyeZ = Mth.lerp(pt, player.zOld, player.getZ());
-            worldGoal = new Vector3d(this.playerRelativeGoal).add(eyeX, eyeY, eyeZ);
+        double pt = physicsSystem.getPartialPhysicsTick();
+        double eyeX = Mth.lerp(pt, player.xOld, player.getX());
+        double eyeY = Mth.lerp(pt, player.yOld, player.getY()) + player.getEyeHeight();
+        double eyeZ = Mth.lerp(pt, player.zOld, player.getZ());
+        Vector3d worldGoal = new Vector3d(this.playerRelativeGoal).add(eyeX, eyeY, eyeZ);
 
-            ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-            // Якорим joint прямо в мировой точке worldGoal вместо (0,0,0), иначе поворот через Tab умножает миллионы блоков на float-кватернион
-            anchoredAtWorldGoal = container == null || !container.inBounds(worldGoal);
-        }
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
+        // якорим joint в worldGoal вместо (0,0,0), иначе поворот умножит миллионные координаты на float-кватернион
+        boolean anchoredAtWorldGoal = container == null || !container.inBounds(worldGoal);
 
         PhysicsPipeline pipeline = physicsSystem.getPipeline();
         Vector3dc pos1 = anchoredAtWorldGoal ? worldGoal : JOMLConversion.ZERO;
         this.constraint = pipeline.addConstraint(null, this.subLevel, new FreeConstraintConfiguration(pos1, this.plotAnchor, safeOrientation));
 
-        if (player == null || this.constraint == null || !this.constraint.isValid()) {
+        if (this.constraint == null || !this.constraint.isValid()) {
             return;
         }
 

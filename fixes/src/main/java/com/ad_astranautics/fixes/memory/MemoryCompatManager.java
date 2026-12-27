@@ -19,8 +19,9 @@ import java.util.Map;
 
 public final class MemoryCompatManager {
 
+    // отключаем синхронный System.gc() по умолчанию, чтобы не ловить ~0.5с фриз на тик/кадр; кэши FTF и тикеты чистятся без STW-пауз
     private static final boolean SPACE_GC_ENABLED =
-            Boolean.parseBoolean(System.getProperty("ad_astranautics.spaceGc", "true"));
+            Boolean.parseBoolean(System.getProperty("ad_astranautics.spaceGc", "false"));
     private static final int CHECK_INTERVAL_TICKS = 40;
     private static final int EMPTY_GRACE_TICKS = 40;
     private static final int SPACE_SETTLE_TICKS = 80;
@@ -36,9 +37,9 @@ public final class MemoryCompatManager {
     private static long tickCounter;
     private static int spaceOnlyTicks;
     private static boolean hadOccupiedTerrain;
-    private static boolean pendingSpaceCompaction;
-    private static long lastSpaceGcMs;
-    private static long lastPostGcHeapUsedBytes;
+    private static volatile boolean pendingSpaceCompaction;
+    private static volatile long lastSpaceGcMs;
+    private static volatile long lastPostGcHeapUsedBytes;
     private static boolean registered;
 
     private MemoryCompatManager() {

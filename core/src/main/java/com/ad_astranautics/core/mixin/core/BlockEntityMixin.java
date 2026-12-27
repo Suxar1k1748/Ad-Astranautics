@@ -1,4 +1,4 @@
-package com.ad_astranautics.core.mixin;
+package com.ad_astranautics.core.mixin.core;
 
 import com.ad_astranautics.core.gravity.GravityFieldManager;
 import com.ad_astranautics.core.oxygen.OxygenFieldManager;
