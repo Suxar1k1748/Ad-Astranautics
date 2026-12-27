@@ -1,3 +1,5 @@
+<img width="1449" height="223" alt="logo" src="https://github.com/user-attachments/assets/9f91b0a8-b030-4d9a-821a-beb7de0b1606" />
+
 # Ad Astranautics
 
 **Ad Astranautics** (`ad_astranautics`) is a NeoForge `1.21.1` add-on that unifies **Ad Astra**, **Create**, **Create Aeronautics**, and **Sable** into a continuous 3D solar system with double-precision ship physics, zero-copy interplanetary shipyard transit, orbital 6-face planet geometry, procedural sky shaders, Steel Engine propulsion, and cross-mod life-support compatibility.
