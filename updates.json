@@ -1,0 +1,14 @@
+{
+  "homepage": "https://www.curseforge.com/minecraft/mc-mods/ad-astranautics",
+  "1.21.1": {
+    "0.3.0": "Orbital station launches from Tier 1 rockets, simple orbital motion, customizable/auto-adapting transition heights (config & datapacks), Ponder scenes, flag item waypoints, fast space-plot walking, and Sable 2.0.7 compatibility.",
+    "0.2.1-beta": "Added space suit planet scanner, synced planet skies with space, and fixed opaque Ad Astra helmet visors.",
+    "0.2.0-beta": "Removed shipyard for direct cross-dimension ship teleportation, fixed world-height mod compatibility, smoother transitions, and cryo fuel support for Steel Engine.",
+    "0.1.1-alpha": "Fixed startup shader compilation crash on AMD GPUs.",
+    "0.1.0-alpha": "Initial beta/alpha release bridging Ad Astra and Create Aeronautics."
+  },
+  "promos": {
+    "1.21.1-latest": "0.3.0",
+    "1.21.1-recommended": "0.3.0"
+  }
+}
